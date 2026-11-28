@@ -25,6 +25,7 @@ interface AuthGateProps {
   brandConfig?: BrandConfig;
   brokerClaimed: boolean;
   envPasscodeConfigured: boolean;
+  tenantCreationEnabled?: boolean;
   contactWhatsapp?: string;
   sessionNotice?: string | null;
   onAuthenticated: (
@@ -46,6 +47,7 @@ export function AuthGate({
   brandConfig,
   brokerClaimed,
   envPasscodeConfigured,
+  tenantCreationEnabled = false,
   contactWhatsapp = '584142880140',
   sessionNotice,
   onAuthenticated,
@@ -73,6 +75,7 @@ export function AuthGate({
   const [tenantPhone, setTenantPhone] = useState('58414');
   const [tenantCity, setTenantCity] = useState<Ciudad>('Caracas');
   const [tenantPassword, setTenantPassword] = useState('');
+  const [tenantInviteCode, setTenantInviteCode] = useState('');
 
   // Recovery With Broker Code State
   const [recEmail, setRecEmail] = useState('');
@@ -176,6 +179,11 @@ export function AuthGate({
 
     setIsSubmitting(true);
     try {
+      if (!tenantInviteCode.trim()) {
+        setError('Ingresa el código secreto de autorización del proveedor.');
+        return;
+      }
+
       const data = await apiFetch<{
         token?: string;
         user?: AuthUser;
@@ -186,6 +194,7 @@ export function AuthGate({
         method: 'POST',
         skipUnauthorizedRedirect: true,
         body: JSON.stringify({
+          inviteCode: tenantInviteCode.trim(),
           brandName: tenantBrandName,
           slug: tenantSlug || tenantBrandName,
           commercialMode: 'marca_blanca' as CommercialMode,
@@ -281,37 +290,39 @@ export function AuthGate({
             <span>Acceso Protegido · {brandName}</span>
           </div>
 
-          {/* Mode Toggle: Standard Access vs. New White-Label Agency Workspace */}
-          <div className="flex items-center gap-1.5 p-1 bg-slate-100 rounded-xl">
-            <button
-              type="button"
-              onClick={() => {
-                setView('primary');
-                setError(null);
-              }}
-              className={`flex-1 py-2 px-3 rounded-lg text-xs font-semibold transition-colors ${
-                view === 'primary'
-                  ? 'bg-white text-navy-900 shadow-sm'
-                  : 'text-slate-600 hover:text-navy-900'
-              }`}
-            >
-              {showFirstRunSetup ? 'Activar Broker Principal' : 'Iniciar sesión'}
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setView('new_tenant');
-                setError(null);
-              }}
-              className={`flex-1 py-2 px-3 rounded-lg text-xs font-semibold transition-colors ${
-                view === 'new_tenant'
-                  ? 'bg-white text-navy-900 shadow-sm'
-                  : 'text-slate-600 hover:text-navy-900'
-              }`}
-            >
-              Nueva agencia Marca Blanca
-            </button>
-          </div>
+          {/* Mode Toggle: Standard Access vs. Protected New White-Label Agency Workspace */}
+          {tenantCreationEnabled && (
+            <div className="flex items-center gap-1.5 p-1 bg-slate-100 rounded-xl">
+              <button
+                type="button"
+                onClick={() => {
+                  setView('primary');
+                  setError(null);
+                }}
+                className={`flex-1 py-2 px-3 rounded-lg text-xs font-semibold transition-colors ${
+                  view === 'primary'
+                    ? 'bg-white text-navy-900 shadow-sm'
+                    : 'text-slate-600 hover:text-navy-900'
+                }`}
+              >
+                {showFirstRunSetup ? 'Activar Broker Principal' : 'Iniciar sesión'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setView('new_tenant');
+                  setError(null);
+                }}
+                className={`flex-1 py-2 px-3 rounded-lg text-xs font-semibold transition-colors ${
+                  view === 'new_tenant'
+                    ? 'bg-white text-navy-900 shadow-sm'
+                    : 'text-slate-600 hover:text-navy-900'
+                }`}
+              >
+                Nueva agencia Marca Blanca
+              </button>
+            </div>
+          )}
 
           <h1 className="font-display text-2xl font-bold text-navy-900">
             {view === 'new_tenant'
@@ -594,6 +605,24 @@ export function AuthGate({
                 value={tenantPassword}
                 onChange={(e) => setTenantPassword(e.target.value)}
                 placeholder="••••••••••••"
+                className="w-full min-h-[42px] px-3.5 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:border-navy-900"
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor="tenant-invite-code"
+                className="block text-xs font-semibold text-slate-700 mb-1.5"
+              >
+                Código secreto de autorización del proveedor *
+              </label>
+              <input
+                id="tenant-invite-code"
+                type="password"
+                required
+                value={tenantInviteCode}
+                onChange={(e) => setTenantInviteCode(e.target.value)}
+                placeholder="Solo el propietario de la plataforma tiene este código"
                 className="w-full min-h-[42px] px-3.5 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:border-navy-900"
               />
             </div>

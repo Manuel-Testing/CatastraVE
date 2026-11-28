@@ -80,6 +80,9 @@ app.get(
     const envPasscodeConfigured = Boolean(
       process.env.BROKER_ADMIN_PASSCODE?.trim()
     );
+    const tenantCreationEnabled = Boolean(
+      process.env.TENANT_INVITE_CODE?.trim()
+    );
     res.json({
       tenant: {
         id: tenant.id,
@@ -90,6 +93,7 @@ app.get(
       authStatus: {
         brokerClaimed: hasBrokerAccount(tenant.id),
         envPasscodeConfigured,
+        tenantCreationEnabled,
       },
     });
   })

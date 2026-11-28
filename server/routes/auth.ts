@@ -113,6 +113,25 @@ authRouter.post(
   '/register-tenant',
   authLimiter,
   asyncHandler((req, res) => {
+    const inviteSecret = process.env.TENANT_INVITE_CODE?.trim();
+    if (!inviteSecret) {
+      res.status(403).json({
+        error:
+          'El registro abierto de nuevas agencias está cerrado por el administrador.',
+      });
+      return;
+    }
+
+    const providedInviteCode =
+      typeof req.body?.inviteCode === 'string' ? req.body.inviteCode.trim() : '';
+    if (!verifyMasterPasscode(providedInviteCode, inviteSecret)) {
+      res.status(403).json({
+        error:
+          'Código secreto de autorización inválido. Solicita la clave al proveedor.',
+      });
+      return;
+    }
+
     const brandName = sanitizeText(req.body?.brandName, 50);
     const rawSlug = sanitizeText(req.body?.slug, 40) || brandName;
     const slug = normalizeSlug(rawSlug);

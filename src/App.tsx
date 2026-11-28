@@ -134,9 +134,11 @@ export default function App() {
   const [authStatus, setAuthStatus] = useState<{
     brokerClaimed: boolean;
     envPasscodeConfigured: boolean;
+    tenantCreationEnabled?: boolean;
   }>({
     brokerClaimed: false,
     envPasscodeConfigured: false,
+    tenantCreationEnabled: false,
   });
 
   // In-memory session state (never persisted to localStorage/sessionStorage)
@@ -185,6 +187,7 @@ export default function App() {
           authStatus?: {
             brokerClaimed: boolean;
             envPasscodeConfigured: boolean;
+            tenantCreationEnabled?: boolean;
           };
         } | null;
 
@@ -657,6 +660,9 @@ export default function App() {
                   brandConfig={brandConfig}
                   brokerClaimed={authStatus.brokerClaimed}
                   envPasscodeConfigured={authStatus.envPasscodeConfigured}
+                  tenantCreationEnabled={Boolean(
+                    authStatus.tenantCreationEnabled
+                  )}
                   contactWhatsapp={brandConfig.contactWhatsapp}
                   sessionNotice={sessionNotice}
                   onAuthenticated={handleAuthenticated}
@@ -701,6 +707,9 @@ export default function App() {
                   brandConfig={brandConfig}
                   brokerClaimed={authStatus.brokerClaimed}
                   envPasscodeConfigured={authStatus.envPasscodeConfigured}
+                  tenantCreationEnabled={Boolean(
+                    authStatus.tenantCreationEnabled
+                  )}
                   contactWhatsapp={brandConfig.contactWhatsapp}
                   sessionNotice={sessionNotice}
                   onAuthenticated={handleAuthenticated}
