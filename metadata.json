@@ -1,0 +1,8 @@
+{
+  "name": "InmoVerificada VE",
+  "description": "Marketplace inmobiliario verificado y panel de gestión para asesores en Venezuela, con auditoría legal y servicios garantizados.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

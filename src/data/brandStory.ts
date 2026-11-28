@@ -1,0 +1,72 @@
+import type { CommercialMode } from '../types/property';
+
+export interface WhiteLabelPackage {
+  id: CommercialMode;
+  name: string;
+  audience: string;
+  priceLabel: string;
+  billingNote: string;
+  summary: string;
+  deliverables: Array<{
+    title: string;
+    detail: string;
+  }>;
+}
+
+export const CATASTRAVE_STORY = {
+  brandName: 'CatastraVE',
+  etymology:
+    'De "Catastro" (orden territorial, titularidad limpia y registro municipal) + "VE" (infraestructura pensada para la realidad operativa de Venezuela).',
+  aiName: 'Solvens IA',
+  aiEtymology:
+    'Del latín "solvens" (solvente, resolutivo): el copiloto inteligente que audita expedientes, redacta respuestas para WhatsApp y ordena la difusión comercial sin requerir equipo técnico.',
+  headline:
+    'Nacimos para resolver el verdadero cuello de botella inmobiliario en Venezuela: la desconfianza antes de visitar.',
+  narrative: [
+    'En el mercado inmobiliario venezolano conviven clientes e inversionistas exigentes con portales llenos de anuncios duplicados, precios desfasados e incertidumbre sobre si un inmueble realmente cuenta con planta eléctrica, pozo de agua, fibra óptica o documentos listos para Registro.',
+    'CatastraVE ordena primero el expediente catastral y certifica los servicios esenciales del inmueble; luego lo distribuye en Facebook Marketplace, redes sociales y WhatsApp con calculadora Bs/USD y ficha PDF corporativa sin exponer al propietario.',
+    'Ahora toda la tecnología opera bajo el esquema Marca Blanca Llave en Mano: cada agencia inmobiliaria luce su propio logotipo, paleta de colores, datos de contacto, fichas PDF con su sello y el respaldo 24/7 de Solvens IA.',
+  ],
+};
+
+export const WHITE_LABEL_PACKAGE: WhiteLabelPackage = {
+  id: 'marca_blanca',
+  name: 'Plan Marca Blanca Llave en Mano',
+  audience: 'Agencias inmobiliarias, brokers directores y redes regionales',
+  priceLabel: '$290 USD inicio + $49/mes',
+  billingNote: 'Identidad 100% propia · Entrega operativa en 48 horas',
+  summary:
+    'Tu propia plataforma tecnológica inmobiliaria con tu logo, colores corporativos, dominio aislado, fichas PDF con tu marca y Solvens IA incluido sin contratar equipo técnico.',
+  deliverables: [
+    {
+      title: 'Estudio Marca Blanca Completo',
+      detail:
+        'Logo propio, paleta de color primaria y de acento en vivo, textos de portada, correo, web, Instagram y dirección corporativa.',
+    },
+    {
+      title: 'Fichas PDF Corporativas (Cliente y MLS)',
+      detail:
+        'Descarga en 1 clic con el logotipo y colores de tu agencia, calculadora Bs/USD y modo blanco para compartir con colegas sin datos del propietario.',
+    },
+    {
+      title: 'Solvens IA para Equipo y Dirección',
+      detail:
+        'Redactor comercial al publicar, respondedor de objeciones por WhatsApp, kit 3-en-1, pre-auditoría 0–100 y consultor gerencial de cartera.',
+    },
+    {
+      title: 'Control Multiplataforma y Auditoría Broker',
+      detail:
+        'Matriz de enlaces en Facebook Marketplace, franquicia, Instagram y MercadoLibre, con aprobación del Broker y autogestión de contraseñas para asesores.',
+    },
+    {
+      title: 'Modo Demostración Bajo Demanda',
+      detail:
+        'Catálogo limpio sin datos ficticios por defecto y botón exclusivo para cargar o limpiar propiedades de muestra al instante en presentaciones comerciales.',
+    },
+    {
+      title: 'Aislamiento por Cliente y Respaldo Portable',
+      detail:
+        'Espacio separado por agencia con enlace compartible y exportación JSON lista para migrar a base de datos propia en Supabase cuando lo decidas.',
+    },
+  ],
+};
