@@ -15,9 +15,12 @@ import { authRouter } from './server/routes/auth';
 import { propertiesRouter } from './server/routes/properties';
 import {
   flushStoreSync,
+  flushSupabaseSync,
   getBrandConfig,
   getPublicProperties,
+  getStorageDiagnostic,
   hasBrokerAccount,
+  initStore,
   resolveTenant,
 } from './server/store';
 
@@ -53,7 +56,7 @@ app.use(express.json({ limit: '15mb' }));
 
 // Health check & static uploaded media route
 app.get('/api/health', (_req, res) => {
-  res.json({ ok: true });
+  res.json({ ok: true, storage: getStorageDiagnostic() });
 });
 
 app.get('/api/media/:filename', serveMediaFile);
@@ -105,6 +108,8 @@ app.use('/api', apiNotFoundHandler);
 app.use(globalErrorHandler);
 
 async function startServer() {
+  await initStore();
+
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
@@ -136,8 +141,9 @@ async function startServer() {
     console.log(`Server listening on http://0.0.0.0:${PORT}`);
   });
 
-  const gracefulShutdown = () => {
+  const gracefulShutdown = async () => {
     flushStoreSync();
+    await flushSupabaseSync();
     server.close(() => {
       process.exit(0);
     });

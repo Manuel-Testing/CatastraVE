@@ -16,6 +16,17 @@ import type {
 } from '../src/types/property';
 import { DATA_DIR, STORE_PATH, getCityCodePrefix } from './config';
 import { persistDataUriImageIfNeeded } from './media';
+import {
+  fetchAllFromSupabase,
+  getSupabaseConfigDiagnostic,
+  isSupabaseEnabled,
+  syncSupabasePropertiesBulkUpsert,
+  syncSupabasePropertiesDeleteIds,
+  syncSupabasePropertyDelete,
+  syncSupabasePropertyUpsert,
+  syncSupabaseTenantUpsert,
+  syncSupabaseUserUpsert,
+} from './supabase';
 import type {
   CreateTenantWithBrokerInput,
   CreateUserInput,
@@ -328,6 +339,22 @@ let memoryState: PersistedState | null = null;
 let indexes: StoreIndexes | null = null;
 let writeInFlight: Promise<void> | null = null;
 let dirtyPending = false;
+let supabaseQueue: Promise<void> = Promise.resolve();
+
+function enqueueSupabaseSync(task: () => Promise<unknown>): void {
+  if (!isSupabaseEnabled()) return;
+  supabaseQueue = supabaseQueue
+    .then(async () => {
+      await task();
+    })
+    .catch((err) => {
+      console.error('[Supabase Sync] Error en sincronización:', err);
+    });
+}
+
+export async function flushSupabaseSync(): Promise<void> {
+  await supabaseQueue;
+}
 
 function rebuildIndexes(state: PersistedState): StoreIndexes {
   const tenantsById = new Map<string, TenantRecord>();
@@ -386,6 +413,9 @@ async function performAsyncFlush(): Promise<void> {
 
 function scheduleSave(state: PersistedState): void {
   memoryState = state;
+  if (isSupabaseEnabled()) {
+    return;
+  }
   dirtyPending = true;
   if (!writeInFlight) {
     writeInFlight = performAsyncFlush();
@@ -393,6 +423,7 @@ function scheduleSave(state: PersistedState): void {
 }
 
 export function flushStoreSync(): void {
+  if (isSupabaseEnabled()) return;
   if (!memoryState || (!dirtyPending && fs.existsSync(STORE_PATH))) return;
   try {
     if (!fs.existsSync(DATA_DIR)) {
@@ -405,6 +436,107 @@ export function flushStoreSync(): void {
   } catch (err) {
     console.error('Error guardando estado síncrono al cerrar:', err);
   }
+}
+
+let storageDiagnostic: {
+  mode: 'supabase' | 'local';
+  status: string;
+} = {
+  mode: 'local',
+  status: 'not_initialized',
+};
+
+export function getStorageDiagnostic(): {
+  mode: 'supabase' | 'local';
+  status: string;
+} {
+  return storageDiagnostic;
+}
+
+export async function initStore(): Promise<void> {
+  const cfgDiag = getSupabaseConfigDiagnostic();
+  if (!isSupabaseEnabled()) {
+    loadState();
+    storageDiagnostic = {
+      mode: 'local',
+      status: !cfgDiag.hasRawUrl
+        ? 'env_url_missing'
+        : !cfgDiag.hasNormalizedUrl
+          ? 'env_url_invalid'
+          : 'env_key_missing',
+    };
+    console.log('[Storage] Modo local activo (.data/store.json).');
+    return;
+  }
+
+  if (cfgDiag.isAnonKey) {
+    console.warn(
+      '[Storage] La llave en SUPABASE_SERVICE_ROLE_KEY es pública (anon/publishable). Usa la llave secreta (sb_secret_... o service_role) para permitir escritura.'
+    );
+    loadState();
+    storageDiagnostic = {
+      mode: 'local',
+      status: 'wrong_key_anon_instead_of_service_role',
+    };
+    return;
+  }
+
+  try {
+    const remote = await fetchAllFromSupabase(DEFAULT_BRAND_CONFIG);
+    if (remote) {
+      const tenants = remote.tenants.length > 0 ? [...remote.tenants] : [];
+      if (!tenants.some((t) => t.id === DEFAULT_TENANT_ID)) {
+        const defTenant = buildDefaultTenant();
+        const upsertRes = await syncSupabaseTenantUpsert(defTenant);
+        if (!upsertRes.ok) {
+          throw new Error(upsertRes.error || 'No se pudo crear tenant base en Supabase');
+        }
+        tenants.unshift(defTenant);
+      }
+
+      const normalizedProps = remote.properties.map((p) => {
+        const galeria =
+          Array.isArray(p.galeriaUrls) && p.galeriaUrls.length > 0
+            ? p.galeriaUrls
+            : [p.imagenUrl];
+        return {
+          ...p,
+          tenantId: p.tenantId || DEFAULT_TENANT_ID,
+          imagenUrl: galeria[0] || p.imagenUrl,
+          galeriaUrls: galeria,
+        };
+      });
+
+      memoryState = {
+        version: 4,
+        tenants,
+        users: remote.users,
+        properties: normalizedProps,
+      };
+      rebuildIndexes(memoryState);
+      storageDiagnostic = {
+        mode: 'supabase',
+        status: 'connected',
+      };
+      console.log(
+        `[Storage] Modo Supabase activo (${tenants.length} oficinas, ${remote.users.length} usuarios, ${normalizedProps.length} propiedades).`
+      );
+      return;
+    }
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    console.warn(
+      '[Storage] No se pudo inicializar Supabase (verifica que hayas ejecutado supabase/schema.sql y tus variables):',
+      msg
+    );
+    storageDiagnostic = {
+      mode: 'local',
+      status: `supabase_error:${msg.slice(0, 120)}`,
+    };
+  }
+
+  loadState();
+  console.log('[Storage] Respaldo local cargado tras aviso de conexión.');
 }
 
 function buildDefaultTenant(legacyBrand?: BrandConfig): TenantRecord {
@@ -646,6 +778,7 @@ export function createTenantWithBroker(input: CreateTenantWithBrokerInput): {
   idx.usersById.set(broker.id, broker);
   idx.usersByEmail.set(broker.email, broker);
 
+  let starterProp: Property | null = null;
   if (input.seedStarterProperty === true) {
     const starter = createStarterPropertyForTenant(
       tenantId,
@@ -653,12 +786,20 @@ export function createTenantWithBroker(input: CreateTenantWithBrokerInput): {
       input.brandName
     );
     starter.isDemo = true;
+    starterProp = starter;
     state.properties = [starter, ...state.properties];
     idx.propertiesById.set(starter.id, starter);
     idx.codesByTenant.set(tenantId, new Set([starter.codigo]));
   }
 
   scheduleSave(state);
+  enqueueSupabaseSync(async () => {
+    await syncSupabaseTenantUpsert(tenant);
+    await syncSupabaseUserUpsert(broker);
+    if (starterProp) {
+      await syncSupabasePropertyUpsert(starterProp, tenantId);
+    }
+  });
   return { tenant, broker };
 }
 
@@ -710,6 +851,7 @@ export function updateBrandConfig(
   idx.tenantsById.set(updatedTenant.id, updatedTenant);
   idx.tenantsBySlug.set(updatedTenant.slug, updatedTenant);
   scheduleSave(state);
+  enqueueSupabaseSync(() => syncSupabaseTenantUpsert(updatedTenant));
   return nextConfig;
 }
 
@@ -752,6 +894,7 @@ export function createUser(input: CreateUserInput): StoredUser {
   idx.usersById.set(newUser.id, newUser);
   idx.usersByEmail.set(normalizedEmail, newUser);
   scheduleSave(state);
+  enqueueSupabaseSync(() => syncSupabaseUserUpsert(newUser));
   return newUser;
 }
 
@@ -785,6 +928,7 @@ export function updateUser(
   }
   idx.usersByEmail.set(updated.email.toLowerCase(), updated);
   scheduleSave(state);
+  enqueueSupabaseSync(() => syncSupabaseUserUpsert(updated));
   return updated;
 }
 
@@ -877,6 +1021,9 @@ export function addProperty(property: Property): Property {
   }
   codeSet.add(normalized.codigo);
   scheduleSave(state);
+  enqueueSupabaseSync(() =>
+    syncSupabasePropertyUpsert(normalized, normalized.tenantId || DEFAULT_TENANT_ID)
+  );
   return normalized;
 }
 
@@ -891,6 +1038,9 @@ export function updateProperty(
   state.properties[pos] = updated;
   idx.propertiesById.set(updated.id, updated);
   scheduleSave(state);
+  enqueueSupabaseSync(() =>
+    syncSupabasePropertyUpsert(updated, updated.tenantId || DEFAULT_TENANT_ID)
+  );
   return updated;
 }
 
@@ -902,6 +1052,7 @@ export function deleteProperty(id: string): Property | null {
   idx.propertiesById.delete(id);
   idx.codesByTenant.get(removed.tenantId || DEFAULT_TENANT_ID)?.delete(removed.codigo);
   scheduleSave(state);
+  enqueueSupabaseSync(() => syncSupabasePropertyDelete(id));
   return removed;
 }
 
@@ -915,6 +1066,17 @@ export function loadDemoProperties(
     state.users.find((u) => u.tenantId === tenantId && u.role === 'broker') ||
     state.users.find((u) => u.tenantId === tenantId);
 
+  const demoProps = createDemoPropertiesForTenant(tenantId, resolvedBroker);
+  const demoIdSet = new Set(demoProps.map((d) => d.id));
+  const staleDemoIds = state.properties
+    .filter(
+      (p) =>
+        (p.tenantId || DEFAULT_TENANT_ID) === tenantId &&
+        isSeedOrDemoProperty(p) &&
+        !demoIdSet.has(p.id)
+    )
+    .map((p) => p.id);
+
   const nonDemoSameTenant = state.properties.filter(
     (p) =>
       (p.tenantId || DEFAULT_TENANT_ID) === tenantId &&
@@ -924,10 +1086,15 @@ export function loadDemoProperties(
     (p) => (p.tenantId || DEFAULT_TENANT_ID) !== tenantId
   );
 
-  const demoProps = createDemoPropertiesForTenant(tenantId, resolvedBroker);
   state.properties = [...demoProps, ...nonDemoSameTenant, ...otherTenants];
   rebuildIndexes(state);
   scheduleSave(state);
+  enqueueSupabaseSync(async () => {
+    if (staleDemoIds.length > 0) {
+      await syncSupabasePropertiesDeleteIds(staleDemoIds);
+    }
+    await syncSupabasePropertiesBulkUpsert(demoProps, tenantId);
+  });
   return [...demoProps, ...nonDemoSameTenant];
 }
 
@@ -937,6 +1104,7 @@ export function clearDemoProperties(
 ): { remaining: Property[]; removedCount: number } {
   const { state } = loadState();
   let removedCount = 0;
+  const removedIds: string[] = [];
 
   state.properties = state.properties.filter((p) => {
     const belongs = (p.tenantId || DEFAULT_TENANT_ID) === tenantId;
@@ -944,6 +1112,7 @@ export function clearDemoProperties(
     const shouldRemove = includeAll ? true : isSeedOrDemoProperty(p);
     if (shouldRemove) {
       removedCount += 1;
+      removedIds.push(p.id);
       return false;
     }
     return true;
@@ -951,6 +1120,9 @@ export function clearDemoProperties(
 
   rebuildIndexes(state);
   scheduleSave(state);
+  if (removedIds.length > 0) {
+    enqueueSupabaseSync(() => syncSupabasePropertiesDeleteIds(removedIds));
+  }
   return {
     remaining: getAllProperties(tenantId),
     removedCount,

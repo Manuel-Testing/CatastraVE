@@ -23,9 +23,9 @@ import {
 import {
   deleteMediaFileIfUnused,
   deleteVaultFile,
-  persistDataUriImageIfNeeded,
-  persistPrivateVaultFile,
-  resolveVaultFilePath,
+  persistImageAssetAsync,
+  persistPrivateVaultFileAsync,
+  readVaultFileBufferAsync,
 } from '../media';
 import {
   asyncHandler,
@@ -114,7 +114,7 @@ propertiesRouter.get(
 propertiesRouter.post(
   '/',
   requireAuth,
-  asyncHandler((req: AuthenticatedRequest, res) => {
+  asyncHandler(async (req: AuthenticatedRequest, res) => {
     const user = req.authUser!;
     const body = req.body ?? {};
 
@@ -222,11 +222,14 @@ propertiesRouter.post(
     const rawGalleryInput = Array.isArray(body.galeriaUrls)
       ? (body.galeriaUrls as unknown[]).slice(0, 12)
       : [];
+    const sanitizedGallery = rawGalleryInput
+      .map((item) => sanitizeImageUrl(item, ''))
+      .filter(Boolean);
+    const storedGalleryItems = await Promise.all(
+      sanitizedGallery.map((url) => persistImageAssetAsync(url, ''))
+    );
     const persistedGallery: string[] = [];
-    for (const item of rawGalleryInput) {
-      const sanitized = sanitizeImageUrl(item, '');
-      if (!sanitized) continue;
-      const stored = persistDataUriImageIfNeeded(sanitized, '');
+    for (const stored of storedGalleryItems) {
       if (stored && !persistedGallery.includes(stored)) {
         persistedGallery.push(stored);
       }
@@ -235,7 +238,7 @@ propertiesRouter.post(
     const sanitizedImg = sanitizeImageUrl(body.imagenUrl, GALLERY_PRESETS[0].url);
     const storedImgUrl =
       persistedGallery[0] ||
-      persistDataUriImageIfNeeded(sanitizedImg, GALLERY_PRESETS[0].url);
+      (await persistImageAssetAsync(sanitizedImg, GALLERY_PRESETS[0].url));
     const finalGallery =
       persistedGallery.length > 0 ? persistedGallery : [storedImgUrl];
 
@@ -313,7 +316,7 @@ propertiesRouter.post(
 propertiesRouter.patch(
   '/:id',
   requireAuth,
-  asyncHandler((req: AuthenticatedRequest, res) => {
+  asyncHandler(async (req: AuthenticatedRequest, res) => {
     const user = req.authUser!;
     const id = req.params.id;
     const existing = findPropertyById(id);
@@ -454,11 +457,15 @@ propertiesRouter.patch(
       [existing.imagenUrl, ...(existing.galeriaUrls ?? [])].filter(Boolean)
     );
     if (Array.isArray(body.galeriaUrls)) {
+      const sanitizedGallery = (body.galeriaUrls as unknown[])
+        .slice(0, 12)
+        .map((item) => sanitizeImageUrl(item, ''))
+        .filter(Boolean);
+      const storedGalleryItems = await Promise.all(
+        sanitizedGallery.map((url) => persistImageAssetAsync(url, ''))
+      );
       const nextGallery: string[] = [];
-      for (const item of (body.galeriaUrls as unknown[]).slice(0, 12)) {
-        const sanitized = sanitizeImageUrl(item, '');
-        if (!sanitized) continue;
-        const stored = persistDataUriImageIfNeeded(sanitized, '');
+      for (const stored of storedGalleryItems) {
         if (stored && !nextGallery.includes(stored)) {
           nextGallery.push(stored);
         }
@@ -469,7 +476,10 @@ propertiesRouter.patch(
       }
     } else if (typeof body.imagenUrl === 'string' && body.imagenUrl.trim()) {
       const sanitizedImg = sanitizeImageUrl(body.imagenUrl, existing.imagenUrl);
-      const stored = persistDataUriImageIfNeeded(sanitizedImg, existing.imagenUrl);
+      const stored = await persistImageAssetAsync(
+        sanitizedImg,
+        existing.imagenUrl
+      );
       const rest = (existing.galeriaUrls ?? []).filter(
         (u) => u !== existing.imagenUrl && u !== stored
       );
@@ -783,7 +793,7 @@ propertiesRouter.post(
 propertiesRouter.post(
   '/:id/vault',
   requireAuth,
-  asyncHandler((req: AuthenticatedRequest, res) => {
+  asyncHandler(async (req: AuthenticatedRequest, res) => {
     const user = req.authUser!;
     const id = req.params.id;
     const existing = findPropertyById(id);
@@ -824,7 +834,7 @@ propertiesRouter.post(
       sanitizeText(req.body?.nombreArchivo, 120) || 'recaudo-legal';
     const dataUrl = typeof req.body?.dataUrl === 'string' ? req.body.dataUrl : '';
 
-    const saved = persistPrivateVaultFile(dataUrl);
+    const saved = await persistPrivateVaultFileAsync(dataUrl);
     if (!saved) {
       res.status(400).json({
         error:
@@ -859,7 +869,7 @@ propertiesRouter.post(
 propertiesRouter.get(
   '/:id/vault/:docId',
   requireAuth,
-  asyncHandler((req: AuthenticatedRequest, res) => {
+  asyncHandler(async (req: AuthenticatedRequest, res) => {
     const user = req.authUser!;
     const { id, docId } = req.params;
     const existing = findPropertyById(id);
@@ -886,9 +896,9 @@ propertiesRouter.get(
       return;
     }
 
-    const filePath = resolveVaultFilePath(doc.storageKey);
-    if (!filePath) {
-      res.status(404).json({ error: 'Archivo no disponible en disco.' });
+    const fileBuffer = await readVaultFileBufferAsync(doc.storageKey);
+    if (!fileBuffer) {
+      res.status(404).json({ error: 'Archivo no disponible en el almacenamiento.' });
       return;
     }
 
@@ -900,7 +910,7 @@ propertiesRouter.get(
     );
     res.setHeader('Cache-Control', 'private, no-store');
     res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.sendFile(filePath);
+    res.send(fileBuffer);
   })
 );
 

@@ -9,7 +9,8 @@ import {
 } from '../middleware/auth';
 import {
   deleteMediaFileIfUnused,
-  persistDataUriImageIfNeeded,
+  deleteVaultFile,
+  persistImageAssetAsync,
 } from '../media';
 import {
   hashPassword,
@@ -219,7 +220,7 @@ adminRouter.put(
   '/brand',
   requireAuth,
   requireBroker,
-  asyncHandler((req: AuthenticatedRequest, res) => {
+  asyncHandler(async (req: AuthenticatedRequest, res) => {
     const caller = req.authUser!;
     const currentBrand = getBrandConfig(caller.tenantId);
 
@@ -267,13 +268,9 @@ adminRouter.put(
     if (typeof req.body?.logoUrl === 'string') {
       const sanitizedLogo = sanitizeLogoUrl(req.body.logoUrl);
       const nextLogo = sanitizedLogo
-        ? persistDataUriImageIfNeeded(sanitizedLogo, '')
+        ? await persistImageAssetAsync(sanitizedLogo, '')
         : '';
-      if (
-        currentBrand.logoUrl &&
-        currentBrand.logoUrl !== nextLogo &&
-        currentBrand.logoUrl.startsWith('/api/media/')
-      ) {
+      if (currentBrand.logoUrl && currentBrand.logoUrl !== nextLogo) {
         deleteMediaFileIfUnused(currentBrand.logoUrl, []);
       }
       patch.logoUrl = nextLogo;
@@ -380,12 +377,21 @@ adminRouter.post(
         includeAll
       );
 
-      // Clean up any orphaned uploaded media files if all properties were cleared
+      // Clean up any orphaned uploaded media and private vault files if all properties were cleared
       if (includeAll) {
-        const remainingUrls = remaining.map((p) => p.imagenUrl);
-        beforeProps.forEach((p) =>
-          deleteMediaFileIfUnused(p.imagenUrl, remainingUrls)
-        );
+        const remainingUrls = remaining.flatMap((p) => [
+          p.imagenUrl,
+          ...(p.galeriaUrls ?? []),
+        ]);
+        beforeProps.forEach((p) => {
+          const urls = [p.imagenUrl, ...(p.galeriaUrls ?? [])].filter(Boolean);
+          for (const u of urls) {
+            deleteMediaFileIfUnused(u, remainingUrls);
+          }
+          for (const doc of p.recaudosPrivados ?? []) {
+            deleteVaultFile(doc.storageKey);
+          }
+        });
       }
 
       res.json({

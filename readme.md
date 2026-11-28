@@ -40,7 +40,7 @@ Su arquitectura está enfocada en una única oferta de alto valor: **Plan Marca 
 
 ## 3. Roadmap de Lanzamiento (Bloques A, B y C)
 
-> **Estado actual de trabajo:** **Bloque A funcional completado (`A1`–`A5` + dominio `A6`) y `B1` (bóveda privada) operativo.** Queda únicamente conectar el stack **BYO Gratuito** (Supabase Free + Hosting del cliente cuando crees las cuentas de GitHub y Supabase), más el complemento opcional **Offline-first para asesores** o avanzar con `B2`/`B3` del Bloque B.
+> **Estado actual de trabajo:** **Bloque A funcional completado (`A1`–`A5` + dominio `A6`), `B1` (bóveda privada) operativo y adaptador Supabase Paso 1 conectado en el código (`server/supabase.ts`, Storage público y bóveda privada).** Queda ejecutar el SQL en tu cuenta de Supabase (Paso 2), conectar hosting + llaves (Paso 3) y probar dominio propio (Paso 4), además de retomar cuando quieras el complemento **Offline-first para asesores** o avanzar con `B2`/`B3` del Bloque B.
 
 ### Bloque A — Indispensable antes de cobrar el primer cliente (Fase 1)
 - [x] ~~**A1. Galería multi-foto por inmueble (hasta 12 fotos)**~~: Carrusel interactivo en ficha pública, gestor de hasta 12 fotos con compresión múltiple, portada configurable y conteo en tarjetas.
@@ -48,9 +48,10 @@ Su arquitectura está enfocada en una única oferta de alto valor: **Plan Marca 
 - [x] ~~**A3. Catálogo abierto de ubicaciones y tipos de inmueble**~~: 18 ciudades de Venezuela + entrada libre (*"Otra ciudad..."*) y 10 tipos de inmueble incluyendo *Oficina, Local Comercial, Galpón Industrial, Terreno / Parcela, Anexo / Estudio y Edificio*.
 - [x] ~~**A4. Tasa Bs/USD editable por la agencia**~~: El Broker configura la tasa del día y etiqueta (p. ej. *Tasa BCV del día*) desde el Panel Admin y Estudio Marca Blanca, sincronizada en tiempo real con calculadora pública, fichas PDF y Solvens IA.
 - [x] ~~**A5. Sesión persistente segura (sin cierre al recargar `F5`)**~~: Cookie `HttpOnly; Secure; SameSite=None; Partitioned`, protección CSRF y restauración automática vía `/api/auth/me` para uso fluido en móviles.
-- [ ] **A6. Arquitectura Backend y Dominio Propio *(en curso — BYO Stack Gratuito)***:
+- [ ] **A6. Arquitectura Backend y Dominio Propio *(Paso 1 completado — listo para conectar cuenta Supabase + Hosting)***:
   - [x] ~~Resolución automática por dominio propio (`customDomain`) o subdominio limpio sin mostrar `?oficina=...` + campo editable en Estudio Marca Blanca.~~
-  - [ ] Conexión final con cuenta **BYO Supabase Free + Hosting del cliente** (cuando crees las cuentas de GitHub y Supabase) y complemento **Offline-first** en IndexedDB para asesores en campo.
+  - [x] ~~Adaptador dual **PostgreSQL + Supabase Storage** (`server/supabase.ts`, `supabase/schema.sql` v3, buckets `property-media` público y `property-vault` privado con respaldo local automático).~~
+  - [ ] Ejecutar `supabase/schema.sql` en tu proyecto Supabase (Paso 2), conectar hosting gratuito con las llaves del cliente (Paso 3) y validar dominio propio en vivo (Paso 4).
 
 ### Bloque B — Retención y valor mensual ($49/mes)
 - [x] ~~**B1. Bóveda privada de recaudos (PDF / fotos)**~~: Subida privada de ficha catastral, solvencias, documento de propiedad y cédula/RIF con visor interno seguro y control de acceso exclusivo para asesor captador y Broker antes de otorgar el sello *Documentos Verificados*.

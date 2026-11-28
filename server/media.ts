@@ -8,6 +8,13 @@ import {
   UPLOADS_DIR,
   VAULT_DIR,
 } from './config';
+import {
+  SUPABASE_MEDIA_BUCKET,
+  SUPABASE_VAULT_BUCKET,
+  ensureSupabaseBuckets,
+  getSupabaseAdmin,
+  isSupabaseEnabled,
+} from './supabase';
 
 const SAFE_MEDIA_FILENAME = /^[a-f0-9-]{36}\.(jpg|png|webp)$/;
 const SAFE_VAULT_FILENAME = /^[a-f0-9-]{36}\.(pdf|jpg|png|webp)$/;
@@ -59,44 +66,108 @@ function ensureDir(dir: string): void {
   }
 }
 
+function parseValidatedImageDataUri(imageUrl: string): {
+  buffer: Buffer;
+  ext: 'jpg' | 'png' | 'webp';
+} | null {
+  const match = imageUrl.match(
+    /^data:image\/(png|jpeg|jpg|webp);base64,([A-Za-z0-9+/=]+)$/i
+  );
+  if (!match) return null;
+
+  const buffer = Buffer.from(match[2], 'base64');
+  if (buffer.length === 0 || buffer.length > MAX_IMAGE_BYTES) {
+    return null;
+  }
+
+  const detectedExt = detectImageExtension(buffer);
+  if (!detectedExt) return null;
+
+  return { buffer, ext: detectedExt };
+}
+
+function extractSupabaseMediaObjectKey(mediaUrl: string): string | null {
+  const marker = `/storage/v1/object/public/${SUPABASE_MEDIA_BUCKET}/`;
+  const idx = mediaUrl.indexOf(marker);
+  if (idx === -1) return null;
+  const rawKey = mediaUrl.slice(idx + marker.length).split('?')[0];
+  return SAFE_MEDIA_FILENAME.test(rawKey) ? rawKey : null;
+}
+
 /**
- * Converts a validated base64 image data URI into a disk-backed media URL
- * (`/api/media/<uuid>.<ext>`) so store.json and /api/bootstrap stay tiny and fast.
+ * Synchronous local disk persistence for local fallback / store migration.
  */
 export function persistDataUriImageIfNeeded(
   imageUrl: string,
   fallbackUrl: string
 ): string {
-  const match = imageUrl.match(
-    /^data:image\/(png|jpeg|jpg|webp);base64,([A-Za-z0-9+/=]+)$/i
-  );
-  if (!match) {
+  if (typeof imageUrl !== 'string' || !imageUrl.startsWith('data:image/')) {
     return imageUrl;
   }
 
   try {
-    const buffer = Buffer.from(match[2], 'base64');
-    if (buffer.length === 0 || buffer.length > MAX_IMAGE_BYTES) {
-      return fallbackUrl;
-    }
-
-    const detectedExt = detectImageExtension(buffer);
-    if (!detectedExt) {
-      return fallbackUrl;
-    }
+    const parsed = parseValidatedImageDataUri(imageUrl);
+    if (!parsed) return fallbackUrl;
 
     ensureDir(UPLOADS_DIR);
-    const filename = `${crypto.randomUUID()}.${detectedExt}`;
+    const filename = `${crypto.randomUUID()}.${parsed.ext}`;
     const targetPath = path.resolve(UPLOADS_DIR, filename);
 
     if (!targetPath.startsWith(UPLOADS_DIR + path.sep)) {
       return fallbackUrl;
     }
 
-    fs.writeFileSync(targetPath, buffer);
+    fs.writeFileSync(targetPath, parsed.buffer);
     return `/api/media/${filename}`;
   } catch (err) {
     console.error('Error guardando imagen multimedia:', err);
+    return fallbackUrl;
+  }
+}
+
+/**
+ * Persists a validated image data URI to Supabase Storage (when enabled) or local disk.
+ */
+export async function persistImageAssetAsync(
+  imageUrl: string,
+  fallbackUrl: string
+): Promise<string> {
+  if (typeof imageUrl !== 'string' || !imageUrl.startsWith('data:image/')) {
+    return imageUrl;
+  }
+
+  if (!isSupabaseEnabled()) {
+    return persistDataUriImageIfNeeded(imageUrl, fallbackUrl);
+  }
+
+  try {
+    const parsed = parseValidatedImageDataUri(imageUrl);
+    if (!parsed) return fallbackUrl;
+
+    const client = getSupabaseAdmin();
+    if (!client) return persistDataUriImageIfNeeded(imageUrl, fallbackUrl);
+
+    await ensureSupabaseBuckets();
+    const filename = `${crypto.randomUUID()}.${parsed.ext}`;
+    const { error } = await client.storage
+      .from(SUPABASE_MEDIA_BUCKET)
+      .upload(filename, parsed.buffer, {
+        contentType: MIME_MAP[parsed.ext] || 'image/jpeg',
+        cacheControl: '31536000',
+        upsert: false,
+      });
+
+    if (error) {
+      console.error('[Supabase Storage] Error subiendo imagen:', error.message);
+      return fallbackUrl;
+    }
+
+    const { data } = client.storage
+      .from(SUPABASE_MEDIA_BUCKET)
+      .getPublicUrl(filename);
+    return data.publicUrl || fallbackUrl;
+  } catch (err) {
+    console.error('[Supabase Storage] Excepción subiendo imagen:', err);
     return fallbackUrl;
   }
 }
@@ -105,19 +176,34 @@ export function deleteMediaFileIfUnused(
   mediaUrl: string,
   remainingUrls: string[]
 ): void {
+  if (!mediaUrl || remainingUrls.includes(mediaUrl)) return;
+
   const prefix = '/api/media/';
-  if (!mediaUrl.startsWith(prefix)) return;
-  if (remainingUrls.includes(mediaUrl)) return;
+  if (mediaUrl.startsWith(prefix)) {
+    const filename = mediaUrl.slice(prefix.length);
+    if (!SAFE_MEDIA_FILENAME.test(filename)) return;
 
-  const filename = mediaUrl.slice(prefix.length);
-  if (!SAFE_MEDIA_FILENAME.test(filename)) return;
+    const resolved = path.resolve(UPLOADS_DIR, filename);
+    if (!resolved.startsWith(UPLOADS_DIR + path.sep)) return;
 
-  const resolved = path.resolve(UPLOADS_DIR, filename);
-  if (!resolved.startsWith(UPLOADS_DIR + path.sep)) return;
+    fs.promises.unlink(resolved).catch(() => {
+      // Ignore if file already removed
+    });
+    return;
+  }
 
-  fs.promises.unlink(resolved).catch(() => {
-    // Ignore if file already removed
-  });
+  if (isSupabaseEnabled()) {
+    const objectKey = extractSupabaseMediaObjectKey(mediaUrl);
+    if (!objectKey) return;
+    const client = getSupabaseAdmin();
+    if (!client) return;
+    void client.storage
+      .from(SUPABASE_MEDIA_BUCKET)
+      .remove([objectKey])
+      .catch(() => {
+        // Ignore cleanup failure
+      });
+  }
 }
 
 export function serveMediaFile(req: Request, res: Response): void {
@@ -145,6 +231,32 @@ export function serveMediaFile(req: Request, res: Response): void {
   res.sendFile(resolved);
 }
 
+function parseValidatedVaultDataUri(dataUrl: string): {
+  buffer: Buffer;
+  ext: 'pdf' | 'jpg' | 'png' | 'webp';
+  mimeType: string;
+} | null {
+  if (typeof dataUrl !== 'string') return null;
+  const match = dataUrl.match(
+    /^data:(application\/pdf|image\/(?:png|jpeg|jpg|webp));base64,([A-Za-z0-9+/=]+)$/i
+  );
+  if (!match) return null;
+
+  const buffer = Buffer.from(match[2], 'base64');
+  if (buffer.length === 0 || buffer.length > MAX_VAULT_BYTES) {
+    return null;
+  }
+
+  const detectedExt = detectVaultExtension(buffer);
+  if (!detectedExt) return null;
+
+  return {
+    buffer,
+    ext: detectedExt,
+    mimeType: MIME_MAP[detectedExt] || 'application/octet-stream',
+  };
+}
+
 /**
  * Private Vault Storage (PDF/Images strictly isolated outside public /api/media).
  */
@@ -153,36 +265,66 @@ export function persistPrivateVaultFile(dataUrl: string): {
   mimeType: string;
   sizeBytes: number;
 } | null {
-  if (typeof dataUrl !== 'string') return null;
-  const match = dataUrl.match(
-    /^data:(application\/pdf|image\/(?:png|jpeg|jpg|webp));base64,([A-Za-z0-9+/=]+)$/i
-  );
-  if (!match) return null;
-
   try {
-    const buffer = Buffer.from(match[2], 'base64');
-    if (buffer.length === 0 || buffer.length > MAX_VAULT_BYTES) {
-      return null;
-    }
-
-    const detectedExt = detectVaultExtension(buffer);
-    if (!detectedExt) return null;
+    const parsed = parseValidatedVaultDataUri(dataUrl);
+    if (!parsed) return null;
 
     ensureDir(VAULT_DIR);
-    const storageKey = `${crypto.randomUUID()}.${detectedExt}`;
+    const storageKey = `${crypto.randomUUID()}.${parsed.ext}`;
     const targetPath = path.resolve(VAULT_DIR, storageKey);
     if (!targetPath.startsWith(VAULT_DIR + path.sep)) {
       return null;
     }
 
-    fs.writeFileSync(targetPath, buffer);
+    fs.writeFileSync(targetPath, parsed.buffer);
     return {
       storageKey,
-      mimeType: MIME_MAP[detectedExt] || 'application/octet-stream',
-      sizeBytes: buffer.length,
+      mimeType: parsed.mimeType,
+      sizeBytes: parsed.buffer.length,
     };
   } catch (err) {
     console.error('Error guardando documento privado en bóveda:', err);
+    return null;
+  }
+}
+
+export async function persistPrivateVaultFileAsync(dataUrl: string): Promise<{
+  storageKey: string;
+  mimeType: string;
+  sizeBytes: number;
+} | null> {
+  if (!isSupabaseEnabled()) {
+    return persistPrivateVaultFile(dataUrl);
+  }
+
+  try {
+    const parsed = parseValidatedVaultDataUri(dataUrl);
+    if (!parsed) return null;
+
+    const client = getSupabaseAdmin();
+    if (!client) return persistPrivateVaultFile(dataUrl);
+
+    await ensureSupabaseBuckets();
+    const storageKey = `${crypto.randomUUID()}.${parsed.ext}`;
+    const { error } = await client.storage
+      .from(SUPABASE_VAULT_BUCKET)
+      .upload(storageKey, parsed.buffer, {
+        contentType: parsed.mimeType,
+        upsert: false,
+      });
+
+    if (error) {
+      console.error('[Supabase Vault] Error subiendo documento:', error.message);
+      return null;
+    }
+
+    return {
+      storageKey,
+      mimeType: parsed.mimeType,
+      sizeBytes: parsed.buffer.length,
+    };
+  } catch (err) {
+    console.error('[Supabase Vault] Excepción subiendo documento:', err);
     return null;
   }
 }
@@ -195,8 +337,47 @@ export function resolveVaultFilePath(storageKey: string): string | null {
   return resolved;
 }
 
+export async function readVaultFileBufferAsync(
+  storageKey: string
+): Promise<Buffer | null> {
+  if (!SAFE_VAULT_FILENAME.test(storageKey)) return null;
+
+  if (isSupabaseEnabled()) {
+    const client = getSupabaseAdmin();
+    if (!client) return null;
+    const { data, error } = await client.storage
+      .from(SUPABASE_VAULT_BUCKET)
+      .download(storageKey);
+    if (error || !data) return null;
+    const arrBuf = await data.arrayBuffer();
+    return Buffer.from(arrBuf);
+  }
+
+  const resolved = resolveVaultFilePath(storageKey);
+  if (!resolved) return null;
+  try {
+    return await fs.promises.readFile(resolved);
+  } catch {
+    return null;
+  }
+}
+
 export function deleteVaultFile(storageKey: string): void {
   if (!SAFE_VAULT_FILENAME.test(storageKey)) return;
+
+  if (isSupabaseEnabled()) {
+    const client = getSupabaseAdmin();
+    if (client) {
+      void client.storage
+        .from(SUPABASE_VAULT_BUCKET)
+        .remove([storageKey])
+        .catch(() => {
+          // Ignore if already deleted
+        });
+    }
+    return;
+  }
+
   const resolved = path.resolve(VAULT_DIR, storageKey);
   if (!resolved.startsWith(VAULT_DIR + path.sep)) return;
   fs.promises.unlink(resolved).catch(() => {

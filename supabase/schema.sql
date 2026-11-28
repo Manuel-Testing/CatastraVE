@@ -1,26 +1,50 @@
 -- ============================================================================
--- CatastraVE + Solvens IA — Esquema SQL para Migración a Supabase (PostgreSQL)
--- Ejecuta este script en el SQL Editor de tu proyecto Supabase cuando estés listo
--- para pasar del prototipo a base de datos permanente en la nube.
+-- CatastraVE + Solvens IA — Esquema SQL completo para Supabase (PostgreSQL + Storage)
+-- Ejecuta este script completo en el SQL Editor de Supabase (New query -> Run).
 -- ============================================================================
 
 create extension if not exists "pgcrypto";
 
--- 1. Espacios / Clientes aislados (Oficinas, Franquicias, Asesores Pro y Marca Blanca)
+-- 1. Espacios / Agencias aisladas (Marca Blanca Llave en Mano)
 create table if not exists public.tenants (
   id text primary key default ('tenant-' || gen_random_uuid()::text),
   slug text not null unique,
   brand_name text not null,
   tagline text not null,
-  commercial_mode text not null default 'oficina_franquicia'
-    check (commercial_mode in ('oficina_franquicia', 'marca_blanca', 'asesor_pro')),
+  hero_description text not null default '',
+  commercial_mode text not null default 'marca_blanca'
+    check (commercial_mode in ('marca_blanca', 'oficina_franquicia', 'asesor_pro')),
   auto_approve_advisors boolean not null default false,
   contact_whatsapp text not null default '584142880140',
+  custom_domain text not null default '',
+  logo_url text not null default '',
+  primary_color text not null default '#0A192F',
+  accent_color text not null default '#059669',
+  contact_email text not null default '',
+  website_url text not null default '',
+  instagram_handle text not null default '',
+  office_address text not null default '',
+  footer_note text not null default '',
+  exchange_rate numeric(12,2) not null default 46.50,
+  exchange_rate_label text not null default 'Referencial Bs/USD',
   active boolean not null default true,
   created_at timestamptz not null default now()
 );
 
--- 2. Usuarios (Broker Administrador y Asesores Inmobiliarios por Tenant)
+alter table public.tenants add column if not exists hero_description text not null default '';
+alter table public.tenants add column if not exists custom_domain text not null default '';
+alter table public.tenants add column if not exists logo_url text not null default '';
+alter table public.tenants add column if not exists primary_color text not null default '#0A192F';
+alter table public.tenants add column if not exists accent_color text not null default '#059669';
+alter table public.tenants add column if not exists contact_email text not null default '';
+alter table public.tenants add column if not exists website_url text not null default '';
+alter table public.tenants add column if not exists instagram_handle text not null default '';
+alter table public.tenants add column if not exists office_address text not null default '';
+alter table public.tenants add column if not exists footer_note text not null default '';
+alter table public.tenants add column if not exists exchange_rate numeric(12,2) not null default 46.50;
+alter table public.tenants add column if not exists exchange_rate_label text not null default 'Referencial Bs/USD';
+
+-- 2. Usuarios (Broker Administrador y Asesores Inmobiliarios por Agencia)
 create table if not exists public.users (
   id text primary key default ('usr-' || gen_random_uuid()::text),
   tenant_id text not null references public.tenants(id) on delete cascade,
@@ -31,18 +55,25 @@ create table if not exists public.users (
   city text not null default 'Caracas',
   password_hash text not null,
   token_version integer not null default 1,
+  must_change_password boolean not null default false,
+  recovery_code_hash text,
+  recovery_code_expires_at bigint,
   active boolean not null default true,
   created_at timestamptz not null default now()
 );
 
+alter table public.users add column if not exists must_change_password boolean not null default false;
+alter table public.users add column if not exists recovery_code_hash text;
+alter table public.users add column if not exists recovery_code_expires_at bigint;
+
 create index if not exists idx_users_tenant_role
   on public.users (tenant_id, role);
 
--- 3. Propiedades y Captaciones Verificadas
+-- 3. Propiedades, Galería Multi-foto y Bóveda Privada de Recaudos
 create table if not exists public.properties (
   id text primary key default ('prop-' || gen_random_uuid()::text),
   tenant_id text not null references public.tenants(id) on delete cascade,
-  owner_id text references public.users(id) on delete set null,
+  owner_id text,
   codigo text not null,
   titulo text not null,
   operacion text not null check (operacion in ('Venta', 'Alquiler')),
@@ -50,11 +81,12 @@ create table if not exists public.properties (
   ciudad text not null,
   urbanizacion text not null,
   precio_usd integer not null check (precio_usd > 0),
-  habitaciones integer not null default 1,
+  habitaciones integer not null default 0,
   banos integer not null default 1,
   puestos_estacionamiento integer not null default 0,
   metros_cuadrados integer not null default 60,
   imagen_url text not null,
+  galeria_urls jsonb not null default '[]'::jsonb,
   documentos_verificados boolean not null default false,
   servicios jsonb not null default '{}'::jsonb,
   estado_legal jsonb not null default '{}'::jsonb,
@@ -63,12 +95,18 @@ create table if not exists public.properties (
   asesor_telefono text not null,
   estado_publicacion text not null default 'publicada'
     check (estado_publicacion in ('publicada', 'pendiente_revision', 'pausada')),
+  is_demo boolean not null default false,
   -- Datos privados protegidos (no expuestos en catálogo público ni PDF):
   captacion_control jsonb not null default '{}'::jsonb,
   auditoria_broker jsonb not null default '{}'::jsonb,
+  recaudos_privados jsonb not null default '[]'::jsonb,
   created_at timestamptz not null default now(),
   unique (tenant_id, codigo)
 );
+
+alter table public.properties add column if not exists galeria_urls jsonb not null default '[]'::jsonb;
+alter table public.properties add column if not exists is_demo boolean not null default false;
+alter table public.properties add column if not exists recaudos_privados jsonb not null default '[]'::jsonb;
 
 create index if not exists idx_properties_public_catalog
   on public.properties (tenant_id, estado_publicacion, ciudad, operacion);
@@ -81,14 +119,20 @@ alter table public.tenants enable row level security;
 alter table public.users enable row level security;
 alter table public.properties enable row level security;
 
--- Lectura pública controlada (solo configuración de marca activa y propiedades publicadas)
--- Nota: en el backend Node.js el rol service_role valida permisos y elimina
--- captacion_control / auditoria_broker antes de enviar datos al catálogo público.
+-- Lectura pública mínima para tenants activos; el backend Node.js usa service_role
+-- y aplica autorización multi-tenant, bóveda privada y limpieza de PII.
 drop policy if exists "tenants_public_read" on public.tenants;
 create policy "tenants_public_read"
   on public.tenants for select
   using (active = true);
 
--- 5. Bucket sugerido en Supabase Storage para fotografías optimizadas:
--- Crea un bucket llamado "property-media" con acceso público de lectura para
--- servir las fotos comprimidas en lugar de almacenarlas en disco local (.data/uploads).
+-- Permisos explícitos para la llave de servidor (service_role) cuando la API automática viene desactivada
+grant usage on schema public to service_role;
+grant all privileges on table public.tenants, public.users, public.properties to service_role;
+
+-- 5. Buckets de Supabase Storage (Fotos públicas + Bóveda privada de recaudos)
+insert into storage.buckets (id, name, public)
+values
+  ('property-media', 'property-media', true),
+  ('property-vault', 'property-vault', false)
+on conflict (id) do nothing;
