@@ -22,7 +22,7 @@ Su arquitectura está enfocada en una única oferta de alto valor: **Plan Marca 
 - **Estudio Marca Blanca Llave en Mano (Web + PDF en vivo)**:
   - Personalización completa desde el Panel Broker: carga de **logo** propio (PNG con transparencia, JPG, WebP o URL), **color primario y color de acento** (con 5 paletas ejecutivas listas y contraste automático WCAG AA), **nombre de agencia**, **titular**, **descripción hero**, **nota institucional del pie de página**, **WhatsApp comercial**, **correo corporativo**, **sitio web**, **Instagram** y **dirección / RIF**.
   - Las **Fichas PDF compartibles** heredan automáticamente el logo, los colores corporativos, los canales de contacto y el pie de página de la agencia (protegiendo siempre los datos privados del propietario y comisiones).
-- **Catálogo Público Verificado**: Búsqueda por zona/código, filtros por ciudad (*Caracas, Valencia, Maracaibo, Lechería, Puerto Cabello*), operación (*Venta / Alquiler*), rango en USD y servicios garantizados.
+- **Catálogo Público Verificado**: Búsqueda por zona/código, filtros por ciudad (*todas las ciudades de Venezuela y registro libre*), operación (*Venta / Alquiler*), rango en USD y servicios garantizados.
 - **Calculadora Bs/USD**: Desglose interactivo de reserva/gastos legales dentro de cada ficha.
 - **Control Multiplataforma de Captaciones**: Seguimiento de enlaces, fecha de última renovación y conteo de consultas en **Facebook Marketplace**, **Portal de Franquicia**, **Instagram**, **MercadoLibre** y **Estados de WhatsApp**, más copiado rápido con formato listo para Facebook Marketplace.
 - **Solvens IA (Copiloto Operativo)**:

@@ -67,12 +67,15 @@ export const ALL_CANALES: CanalId[] = [
   'whatsapp_status',
 ];
 
+const LEGACY_FIVE_CITY_HERO =
+  'Filtra inmuebles en Caracas, Valencia, Maracaibo, Lechería y Puerto Cabello con planta eléctrica, pozo de agua, fibra óptica y solvencias auditadas antes de agendar tu visita.';
+
 const DEFAULT_BRAND_CONFIG: BrandConfig = {
   brandName: 'CatastraVE',
   tagline:
     'Propiedades verificadas en Venezuela, con servicios y documentación al día.',
   heroDescription:
-    'Filtra inmuebles en Caracas, Valencia, Maracaibo, Lechería y Puerto Cabello con planta eléctrica, pozo de agua, fibra óptica y solvencias auditadas antes de agendar tu visita.',
+    'Filtra inmuebles verificados en toda Venezuela por ciudad, tipo de propiedad, planta eléctrica, pozo de agua, fibra óptica y solvencias auditadas antes de agendar tu visita.',
   autoApproveAdvisors: false,
   commercialMode: 'marca_blanca',
   contactWhatsapp: '584142880140',
@@ -485,6 +488,18 @@ export async function initStore(): Promise<void> {
     const remote = await fetchAllFromSupabase(DEFAULT_BRAND_CONFIG);
     if (remote) {
       const tenants = remote.tenants.length > 0 ? [...remote.tenants] : [];
+      for (let i = 0; i < tenants.length; i++) {
+        if (tenants[i].brandConfig.heroDescription === LEGACY_FIVE_CITY_HERO) {
+          tenants[i] = {
+            ...tenants[i],
+            brandConfig: {
+              ...tenants[i].brandConfig,
+              heroDescription: DEFAULT_BRAND_CONFIG.heroDescription,
+            },
+          };
+          await syncSupabaseTenantUpsert(tenants[i]);
+        }
+      }
       if (!tenants.some((t) => t.id === DEFAULT_TENANT_ID)) {
         const defTenant = buildDefaultTenant();
         const upsertRes = await syncSupabaseTenantUpsert(defTenant);
@@ -571,6 +586,11 @@ function loadState(): { state: PersistedState; idx: StoreIndexes } {
               brandConfig: {
                 ...DEFAULT_BRAND_CONFIG,
                 ...(t.brandConfig ?? {}),
+                heroDescription:
+                  t.brandConfig?.heroDescription === LEGACY_FIVE_CITY_HERO
+                    ? DEFAULT_BRAND_CONFIG.heroDescription
+                    : (t.brandConfig?.heroDescription ??
+                      DEFAULT_BRAND_CONFIG.heroDescription),
                 commercialMode: 'marca_blanca' as CommercialMode,
                 tenantSlug: normalizeSlug(t.slug) || DEFAULT_TENANT_SLUG,
               },

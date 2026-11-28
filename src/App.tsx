@@ -112,7 +112,7 @@ export default function App() {
     tagline:
       'Propiedades verificadas en Venezuela, con servicios y documentación al día.',
     heroDescription:
-      'Filtra inmuebles en Caracas, Valencia, Maracaibo, Lechería y Puerto Cabello con planta eléctrica, pozo de agua, fibra óptica y solvencias auditadas antes de agendar tu visita.',
+      'Filtra inmuebles verificados en toda Venezuela por ciudad, tipo de propiedad, planta eléctrica, pozo de agua, fibra óptica y solvencias auditadas antes de agendar tu visita.',
     autoApproveAdvisors: false,
     commercialMode: 'marca_blanca',
     contactWhatsapp: '584142880140',
@@ -435,7 +435,7 @@ export default function App() {
                     className="text-sm sm:text-base leading-relaxed max-w-2xl"
                   >
                     {brandConfig.heroDescription ||
-                      'Filtra inmuebles en Caracas, Valencia, Maracaibo, Lechería y Puerto Cabello con planta eléctrica, pozo de agua, fibra óptica y solvencias auditadas antes de agendar tu visita.'}
+                      'Filtra inmuebles verificados en toda Venezuela por ciudad, tipo de propiedad, planta eléctrica, pozo de agua, fibra óptica y solvencias auditadas antes de agendar tu visita.'}
                   </p>
                   <div className="pt-1 flex flex-wrap items-center gap-3">
                     <button
@@ -727,7 +727,7 @@ export default function App() {
               <span>
                 ·{' '}
                 {brandConfig.officeAddress ||
-                  'Caracas · Valencia · Maracaibo · Lechería · Puerto Cabello'}
+                  'Venezuela · Propiedades y recaudos verificados'}
               </span>
               {brandConfig.contactEmail && (
                 <a
