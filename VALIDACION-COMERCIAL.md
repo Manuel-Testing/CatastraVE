@@ -1,7 +1,7 @@
-# Validación Comercial — CatastraVE + Solvens IA
+# Validación Comercial — CatastraVE (Marca Blanca)
 
 ## La esencia del proyecto (en 1 párrafo)
-**CatastraVE + Solvens IA** es una plataforma inmobiliaria **Marca Blanca Llave en Mano** diseñada para la realidad de Venezuela: le entrega a cada agencia su propio catálogo web y fichas PDF con su logo, colores y tasa Bs/USD, mientras organiza internamente a sus asesores con **bóveda privada de recaudos legales**, control de publicaciones en **Facebook Marketplace**, protección total del teléfono del propietario y un copiloto con inteligencia artificial (**Solvens IA**) que redacta anuncios, responde objeciones por WhatsApp y pre-audita cada captación antes de aprobarla.
+**CatastraVE** es una plataforma inmobiliaria **Marca Blanca Llave en Mano** diseñada para la realidad de Venezuela: le entrega a cada agencia su propio catálogo web y fichas PDF con su logo, colores y tasa Bs/USD en 48 horas, mientras ordena internamente a sus asesores con **bóveda privada de recaudos legales**, control de publicaciones en **Facebook Marketplace**, **protección total del teléfono del propietario (cero puenteo)** y auditoría del Broker antes de publicar.
 
 ---
 
@@ -29,9 +29,9 @@
 * **Metas operativas:**
   1. **Validación #1 (`0 → 1` cliente):** Cerrar el primer Broker pagando **`$290 + $49/mes`** con la demo en vivo actual antes de programar nuevas funciones.
   2. **Métrica clave — Tasa de Activación (Días 1–15):** Soporte proactivo en la semana 1 para asegurar que cada cliente suba sus primeras captaciones reales y evitar cancelaciones en el mes 2.
-  3. **Validación #2 (`1 → 5` clientes):** Alcanzar `$1,450 USD` en entradas + **`$210 USD/mes` netos**; activar facturación paga de Gemini API (mayor cuota y privacidad estricta) y evaluar almacenamiento centralizado para escala.
-  4. **Validación #3 (`5 → 15` clientes):** Activar módulos de retención (alertas de renovación cada 7 días, vencimiento de exclusivas y marca de agua automática) para consolidar **`~$600+ USD/mes` netos**.
+  3. **Validación #2 (`1 → 5` clientes):** Alcanzar `$1,450 USD` en entradas + **`$210 USD/mes` netos** y evaluar almacenamiento centralizado para escala.
+  4. **Validación #3 (`5 → 15` clientes):** Activar módulos de retención (alertas de renovación cada 7 días, vencimiento de exclusivas, marca de agua automática y futura incorporación de asistente IA cuando sea rentable) para consolidar **`~$600+ USD/mes` netos**.
 
 ### 4. División de Roles Entre Socios
 - [ ] **Rol Comercial ("Closer"):** Prospección de los primeros 5–10 Brokers objetivo, agenda de citas, demostración en vivo, negociación/cierre en `$290 + $49/mes` y relación post-venta.
-- [ ] **Rol Técnico / Operativo:** Creación de instancia en Supabase + Render (Camino A), carga de identidad Marca Blanca, capacitación inicial del equipo, monitoreo de IA y soporte nivel 1/2.
+- [ ] **Rol Técnico / Operativo:** Creación de instancia en Supabase + Render (Camino A), carga de identidad Marca Blanca, capacitación inicial del equipo y soporte nivel 1/2.

@@ -10,7 +10,6 @@ import {
   globalErrorHandler,
 } from './server/middleware/auth';
 import { adminRouter } from './server/routes/admin';
-import { aiRouter } from './server/routes/ai';
 import { authRouter } from './server/routes/auth';
 import { propertiesRouter } from './server/routes/properties';
 import {
@@ -103,7 +102,6 @@ app.get(
 app.use('/api/auth', authRouter);
 app.use('/api/properties', propertiesRouter);
 app.use('/api/admin', adminRouter);
-app.use('/api', aiRouter);
 
 // Always return JSON 404 for unknown /api/* endpoints instead of SPA HTML
 app.use('/api', apiNotFoundHandler);

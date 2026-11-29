@@ -12,7 +12,7 @@
 ---
 
 ## 1. Objeto del Servicio
-El Proveedor otorga al Cliente una **Licencia de Uso Comercial Marca Blanca** *(no exclusiva, revocable en caso de incumplimiento e intransferible)* sobre la plataforma de gestión inmobiliaria (**CatastraVE + Solvens IA**), adaptada con el logotipo, paleta de colores, textos institucionales, canales de contacto y fichas PDF propias del Cliente.
+El Proveedor otorga al Cliente una **Licencia de Uso Comercial Marca Blanca** *(no exclusiva, revocable en caso de incumplimiento e intransferible)* sobre la plataforma de gestión inmobiliaria (**CatastraVE**), adaptada con el logotipo, paleta de colores, textos institucionales, canales de contacto, bóveda privada de recaudos y fichas PDF propias del Cliente.
 
 ---
 
@@ -42,15 +42,15 @@ El Proveedor otorga al Cliente una **Licencia de Uso Comercial Marca Blanca** *(
 
 ## 5. Infraestructura, Dominio y Herramientas Externas
 1. **Dominio propio:** Si el Cliente desea usar dominio propio (ej. `www.suinmobiliaria.com` o `catalogo.suinmobiliaria.com`), el registro y renovación anual del dominio corren por cuenta del Cliente.
-2. **Proveedores en la nube (Render, Supabase, Google Gemini):**
+2. **Proveedores en la nube (Render y Supabase):**
    * En modalidad estándar inicial sobre capa gratuita de proveedores externos, la disponibilidad continua está sujeta a los límites técnicos de dichos servicios *(por ejemplo, reposo automático tras minutos sin visitas en plan gratuito o límites de almacenamiento gratuito)*.
    * Si el Cliente requiere disponibilidad instantánea 24/7 sin pausa de servidor o mayor capacidad de fotos/documentos, podrá activar el plan pago correspondiente del proveedor *(ej. servidor dedicado desde ~$7 USD/mes)*, ya sea directamente con su tarjeta o incluido/gestionado mediante acuerdo previo con el Proveedor.
 
 ---
 
-## 6. Alcance de Soporte y Uso de Inteligencia Artificial
+## 6. Alcance de Soporte y Responsabilidad Documental
 * El Proveedor atenderá fallos técnicos o dudas operativas de lunes a viernes en horario laboral vía WhatsApp/correo (`[Tu horario, ej. 9:00 a.m. – 5:00 p.m.]`).
-* **Solvens IA** es un asistente de apoyo para redacción comercial, respuestas rápidas y pre-auditoría de datos. **La revisión jurídica, autenticidad de documentos catastrales, solvencias y validez de cada operación inmobiliaria son responsabilidad exclusiva del Broker y su equipo.**
+* La plataforma facilita la organización, resguardo privado y revisión visual de recaudos cargados por el equipo de la inmobiliaria. **La revisión jurídica, autenticidad de documentos catastrales, solvencias y validez de cada operación inmobiliaria son responsabilidad exclusiva del Broker y su equipo.**
 
 ---
 

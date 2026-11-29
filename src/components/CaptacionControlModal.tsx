@@ -3,7 +3,6 @@ import {
   AlertCircle,
   AlertTriangle,
   BadgeCheck,
-  Bot,
   Check,
   CheckCircle2,
   ClipboardCopy,
@@ -96,13 +95,6 @@ export function CaptacionControlModal({
   const [includeContactInPdf, setIncludeContactInPdf] = useState(true);
   const [isDownloadingPdf, setIsDownloadingPdf] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
-  const [isRunningPreAudit, setIsRunningPreAudit] = useState(false);
-  const [preAuditResult, setPreAuditResult] = useState<{
-    veredicto: 'aprobada' | 'observaciones';
-    puntajeCalidad: number;
-    hallazgos: string[];
-    observacionesSugeridas: string;
-  } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
@@ -135,7 +127,6 @@ export function CaptacionControlModal({
       builtChannels.filter((c) => c.verificadoPorBroker).map((c) => c.canal)
     );
     setAssignToAdvisorId(property.ownerId ?? '');
-    setPreAuditResult(null);
     setError(null);
     setSuccessMsg(null);
   }, [property, isBroker, initialMode]);
@@ -274,46 +265,6 @@ export function CaptacionControlModal({
       );
     } finally {
       setIsSaving(false);
-    }
-  };
-
-  const handleRunPreAudit = async () => {
-    setError(null);
-    setSuccessMsg(null);
-    setIsRunningPreAudit(true);
-    try {
-      const data = await apiFetch<{
-        audit?: {
-          veredicto: 'aprobada' | 'observaciones';
-          puntajeCalidad: number;
-          hallazgos: string[];
-          observacionesSugeridas: string;
-        };
-      }>('/api/ai/copilot', {
-        method: 'POST',
-        token: authToken,
-        body: JSON.stringify({
-          mode: 'broker_preaudit',
-          propertyId: property.id,
-        }),
-      });
-      if (!data.audit) {
-        throw new Error('Solvens IA no pudo completar la pre-auditoría.');
-      }
-      setPreAuditResult(data.audit);
-      setEstadoAuditoria(data.audit.veredicto);
-      setObservaciones(data.audit.observacionesSugeridas);
-      setSuccessMsg(
-        `Solvens IA evaluó la captación con ${data.audit.puntajeCalidad}/100 y prellenó el dictamen.`
-      );
-    } catch (err: unknown) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : 'Error ejecutando pre-auditoría con Solvens IA.'
-      );
-    } finally {
-      setIsRunningPreAudit(false);
     }
   };
 
@@ -764,64 +715,6 @@ export function CaptacionControlModal({
           ) : (
             /* BROKER AUDIT PANEL */
             <div className="space-y-5">
-              {/* Solvens IA Pre-Audit Assistant */}
-              <div className="p-4 rounded-2xl bg-navy-900 text-white space-y-3">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div className="flex items-start gap-2.5">
-                    <Bot className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
-                    <div>
-                      <p className="font-display text-sm font-bold">
-                        Pre-auditoría inteligente con Solvens IA
-                      </p>
-                      <p className="text-xs text-slate-300">
-                        Revisa enlaces de Facebook Marketplace, comisión,
-                        exclusividad y documentos para sugerirte el dictamen en
-                        segundos.
-                      </p>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    disabled={isRunningPreAudit}
-                    onClick={handleRunPreAudit}
-                    className="inline-flex items-center justify-center gap-2 min-h-[40px] px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white text-xs font-semibold transition-colors shrink-0"
-                  >
-                    {isRunningPreAudit ? (
-                      <>
-                        <Loader2 className="w-4 h-4 animate-spin" />
-                        <span>Auditando...</span>
-                      </>
-                    ) : (
-                      <>
-                        <Bot className="w-4 h-4" />
-                        <span>Pre-auditar con Solvens IA</span>
-                      </>
-                    )}
-                  </button>
-                </div>
-
-                {preAuditResult && (
-                  <div className="pt-3 border-t border-white/10 space-y-2 text-xs">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="font-semibold text-emerald-300">
-                        Veredicto sugerido:{' '}
-                        {preAuditResult.veredicto === 'aprobada'
-                          ? 'Aprobada'
-                          : 'Con observaciones'}
-                      </span>
-                      <span className="font-mono font-bold text-white tabular-nums">
-                        Calidad: {preAuditResult.puntajeCalidad}/100
-                      </span>
-                    </div>
-                    <ul className="space-y-1 text-slate-200 list-disc list-inside">
-                      {preAuditResult.hallazgos.map((item, idx) => (
-                        <li key={idx}>{item}</li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-              </div>
-
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label

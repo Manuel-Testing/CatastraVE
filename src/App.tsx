@@ -8,7 +8,6 @@ import {
   useState,
 } from 'react';
 import {
-  Bot,
   Building2,
   Compass,
   FileCheck2,
@@ -461,8 +460,8 @@ export default function App() {
                       }}
                       className="inline-flex items-center gap-2 min-h-[40px] px-4 py-2 rounded-xl hover:opacity-90 text-xs sm:text-sm font-semibold transition-opacity"
                     >
-                      <Bot className="w-4 h-4" />
-                      <span>Solvens IA · Panel Broker y Asesores</span>
+                      <ShieldCheck className="w-4 h-4" />
+                      <span>Panel Broker y Asesores</span>
                     </button>
                   </div>
                 </div>

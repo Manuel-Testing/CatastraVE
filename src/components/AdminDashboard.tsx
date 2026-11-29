@@ -3,7 +3,6 @@ import {
   AlertCircle,
   AlertTriangle,
   BadgeCheck,
-  Bot,
   Building2,
   Check,
   CheckCircle2,
@@ -54,7 +53,6 @@ import { compressLogoFile } from '../utils/imageCompress';
 import { CaptacionControlModal } from './CaptacionControlModal';
 import { PropertyEditModal } from './PropertyEditModal';
 import { PropertyImage } from './PropertyImage';
-import { SolvensCopilotPanel } from './SolvensCopilotPanel';
 import { apiFetch } from '../utils/apiClient';
 
 interface AdminDashboardProps {
@@ -69,7 +67,7 @@ interface AdminDashboardProps {
   onOpenChangePassword: () => void;
 }
 
-type AdminSection = 'captaciones' | 'solvens' | 'equipo' | 'marca';
+type AdminSection = 'captaciones' | 'equipo' | 'marca';
 
 type CaptacionFilter =
   | 'todas'
@@ -844,7 +842,7 @@ export function AdminDashboard({
           </span>{' '}
           <span className="text-xs text-slate-500">
             ({brandConfig.exchangeRateLabel || 'Referencial Bs/USD'}) · Se aplica en
-            calculadora pública, fichas PDF y Solvens IA.
+            calculadora pública y fichas PDF.
           </span>
         </div>
 
@@ -912,19 +910,6 @@ export function AdminDashboard({
         >
           <Building2 className="w-4 h-4" />
           <span>Control de Captaciones ({properties.length})</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setSection('solvens')}
-          className={`inline-flex items-center gap-2 min-h-[42px] px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-colors ${
-            section === 'solvens'
-              ? 'bg-navy-900 text-white'
-              : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'
-          }`}
-        >
-          <Bot className="w-4 h-4 text-emerald-500" />
-          <span>Solvens IA (Copiloto)</span>
         </button>
 
         {isBroker && (
@@ -1423,25 +1408,6 @@ export function AdminDashboard({
             </div>
           )}
         </div>
-      )}
-
-      {/* SECTION 1B: Solvens IA (Broker & Asesor) */}
-      {section === 'solvens' && (
-        <SolvensCopilotPanel
-          authToken={authToken}
-          authUser={authUser}
-          brandName={brandConfig.brandName}
-          defaultExchangeRate={brandConfig.exchangeRate}
-          properties={properties}
-          onOpenAuditModal={
-            isBroker
-              ? (prop) => {
-                  setControlModalProp(prop);
-                  setControlModalMode('auditoria');
-                }
-              : undefined
-          }
-        />
       )}
 
       {/* SECTION 2: Equipo de Asesores (Broker Only) */}

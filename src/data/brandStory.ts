@@ -17,15 +17,15 @@ export const CATASTRAVE_STORY = {
   brandName: 'CatastraVE',
   etymology:
     'De "Catastro" (orden territorial, titularidad limpia y registro municipal) + "VE" (infraestructura pensada para la realidad operativa de Venezuela).',
-  aiName: 'Solvens IA',
-  aiEtymology:
-    'Del latín "solvens" (solvente, resolutivo): el copiloto inteligente que audita expedientes, redacta respuestas para WhatsApp y ordena la difusión comercial sin requerir equipo técnico.',
+  vaultTitle: 'Bóveda Privada + Cero Puenteo',
+  vaultDetail:
+    'Los recaudos legales (ficha catastral, solvencias y documento de propiedad) se auditan en privado antes de otorgar el sello verificado, y el teléfono del propietario jamás se expone al público ni en fichas PDF.',
   headline:
     'Nacimos para resolver el verdadero cuello de botella inmobiliario en Venezuela: la desconfianza antes de visitar.',
   narrative: [
     'En el mercado inmobiliario venezolano conviven clientes e inversionistas exigentes con portales llenos de anuncios duplicados, precios desfasados e incertidumbre sobre si un inmueble realmente cuenta con planta eléctrica, pozo de agua, fibra óptica o documentos listos para Registro.',
-    'CatastraVE ordena primero el expediente catastral y certifica los servicios esenciales del inmueble; luego lo distribuye en Facebook Marketplace, redes sociales y WhatsApp con calculadora Bs/USD y ficha PDF corporativa sin exponer al propietario.',
-    'Ahora toda la tecnología opera bajo el esquema Marca Blanca Llave en Mano: cada agencia inmobiliaria luce su propio logotipo, paleta de colores, datos de contacto, fichas PDF con su sello y el respaldo 24/7 de Solvens IA.',
+    'CatastraVE ordena primero el expediente catastral y certifica los servicios esenciales del inmueble; luego facilita la difusión en Facebook Marketplace, redes sociales y WhatsApp con calculadora Bs/USD dinámica y ficha PDF corporativa sin exponer al propietario.',
+    'Toda la plataforma opera bajo el esquema Marca Blanca Llave en Mano: cada agencia inmobiliaria luce su propio logotipo, paleta de colores, datos de contacto, fichas PDF con su sello y control total de su equipo de asesores.',
   ],
 };
 
@@ -36,12 +36,12 @@ export const WHITE_LABEL_PACKAGE: WhiteLabelPackage = {
   priceLabel: '$290 USD inicio + $49/mes',
   billingNote: 'Identidad 100% propia · Entrega operativa en 48 horas',
   summary:
-    'Tu propia plataforma tecnológica inmobiliaria con tu logo, colores corporativos, dominio aislado, fichas PDF con tu marca y Solvens IA incluido sin contratar equipo técnico.',
+    'Tu propia plataforma tecnológica inmobiliaria con tu logo, colores corporativos, dominio aislado, bóveda privada de recaudos y fichas PDF con tu marca sin contratar equipo técnico.',
   deliverables: [
     {
       title: 'Estudio Marca Blanca Completo',
       detail:
-        'Logo propio, paleta de color primaria y de acento en vivo, textos de portada, correo, web, Instagram y dirección corporativa.',
+        'Logo propio, paleta de color primaria y de acento en vivo, tasa Bs/USD editable al día, textos de portada, correo, web, Instagram y dirección corporativa.',
     },
     {
       title: 'Fichas PDF Corporativas (Cliente y MLS)',
@@ -49,14 +49,14 @@ export const WHITE_LABEL_PACKAGE: WhiteLabelPackage = {
         'Descarga en 1 clic con el logotipo y colores de tu agencia, calculadora Bs/USD y modo blanco para compartir con colegas sin datos del propietario.',
     },
     {
-      title: 'Solvens IA para Equipo y Dirección',
+      title: 'Bóveda Privada y Sello Verificado',
       detail:
-        'Redactor comercial al publicar, respondedor de objeciones por WhatsApp, kit 3-en-1, pre-auditoría 0–100 y consultor gerencial de cartera.',
+        'Resguardo privado de ficha catastral, solvencias municipales, cédula y registro para que el Broker audite cada expediente antes de publicar.',
     },
     {
       title: 'Control Multiplataforma y Auditoría Broker',
       detail:
-        'Matriz de enlaces en Facebook Marketplace, franquicia, Instagram y MercadoLibre, con aprobación del Broker y autogestión de contraseñas para asesores.',
+        'Matriz de enlaces en Facebook Marketplace, franquicia, Instagram y MercadoLibre, copy limpio en 1 clic, aprobación del Broker y autogestión de contraseñas para asesores.',
     },
     {
       title: 'Modo Demostración Bajo Demanda',
@@ -64,9 +64,9 @@ export const WHITE_LABEL_PACKAGE: WhiteLabelPackage = {
         'Catálogo limpio sin datos ficticios por defecto y botón exclusivo para cargar o limpiar propiedades de muestra al instante en presentaciones comerciales.',
     },
     {
-      title: 'Aislamiento por Cliente y Respaldo Portable',
+      title: 'Base de Datos Dedicada y Respaldo Portable',
       detail:
-        'Espacio separado por agencia con enlace compartible y exportación JSON lista para migrar a base de datos propia en Supabase cuando lo decidas.',
+        'Espacio separado por agencia con almacenamiento en la nube y exportación JSON en 1 clic para conservar siempre el control total de tu cartera.',
     },
   ],
 };

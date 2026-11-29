@@ -6,7 +6,6 @@ import {
   Loader2,
   Save,
   ShieldCheck,
-  Sparkles,
   Wifi,
   X,
   Zap,
@@ -74,7 +73,6 @@ export function PropertyEditModal({
   const [propietarioNombre, setPropietarioNombre] = useState('');
   const [propietarioTelefono, setPropietarioTelefono] = useState('');
 
-  const [isGeneratingAi, setIsGeneratingAi] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
@@ -146,44 +144,6 @@ export function PropertyEditModal({
 
   const resolvedCity =
     ciudadSelect === '__otra__' ? ciudadCustom.trim() : ciudadSelect;
-
-  const handleGenerateAi = async () => {
-    setError(null);
-    setIsGeneratingAi(true);
-    try {
-      const data = await apiFetch<{ description?: string }>(
-        '/api/generate-description',
-        {
-          method: 'POST',
-          token: authToken,
-          body: JSON.stringify({
-            titulo,
-            operacion,
-            tipoInmueble,
-            ciudad: resolvedCity || 'Caracas',
-            urbanizacion,
-            precioUsd,
-            habitaciones,
-            banos,
-            metrosCuadrados,
-            puestosEstacionamiento,
-            servicios,
-          }),
-        }
-      );
-      if (data.description) {
-        setDescripcion(data.description);
-      }
-    } catch (err: unknown) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : 'No se pudo regenerar la descripción con Solvens IA.'
-      );
-    } finally {
-      setIsGeneratingAi(false);
-    }
-  };
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -534,26 +494,11 @@ export function PropertyEditModal({
             </div>
           </div>
 
-          {/* Description + AI */}
+          {/* Description */}
           <div className="space-y-2 pt-2 border-t border-slate-100">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <label className="font-display text-sm font-bold text-navy-900">
-                Descripción comercial
-              </label>
-              <button
-                type="button"
-                disabled={isGeneratingAi}
-                onClick={handleGenerateAi}
-                className="inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 rounded-xl bg-navy-900 hover:bg-navy-800 disabled:opacity-60 text-white text-xs font-semibold"
-              >
-                {isGeneratingAi ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-400" />
-                ) : (
-                  <Sparkles className="w-3.5 h-3.5 text-emerald-400" />
-                )}
-                <span>Regenerar con Solvens IA</span>
-              </button>
-            </div>
+            <label className="block font-display text-sm font-bold text-navy-900">
+              Descripción comercial
+            </label>
             <textarea
               rows={4}
               value={descripcion}

@@ -6,7 +6,6 @@ import {
   Loader2,
   PlusCircle,
   ShieldCheck,
-  Sparkles,
   Wifi,
   Zap,
 } from 'lucide-react';
@@ -89,9 +88,7 @@ export function AdvisorPanel({
     'portal_franquicia',
   ]);
 
-  const [isGeneratingAi, setIsGeneratingAi] = useState(false);
   const [isPublishing, setIsPublishing] = useState(false);
-  const [aiError, setAiError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [publishedProperty, setPublishedProperty] = useState<Property | null>(
     null
@@ -102,47 +99,6 @@ export function AdvisorPanel({
 
   const handleToggleService = (key: keyof ServiciosGarantizados) => {
     setServicios((prev) => ({ ...prev, [key]: !prev[key] }));
-  };
-
-  const handleGenerateDescription = async () => {
-    setAiError(null);
-    setIsGeneratingAi(true);
-    try {
-      const data = await apiFetch<{ description?: string }>(
-        '/api/generate-description',
-        {
-          method: 'POST',
-          token: authToken,
-          body: JSON.stringify({
-            titulo,
-            operacion,
-            tipoInmueble,
-            ciudad: resolvedCiudad || 'Caracas',
-            urbanizacion,
-            precioUsd,
-            habitaciones,
-            banos,
-            metrosCuadrados,
-            puestosEstacionamiento,
-            servicios,
-          }),
-        }
-      );
-
-      if (!data.description) {
-        throw new Error('No se pudo generar la descripción con Gemini AI.');
-      }
-
-      setDescripcion(data.description);
-    } catch (err: unknown) {
-      setAiError(
-        err instanceof Error
-          ? err.message
-          : 'Error al conectar con el servicio de redacción con IA.'
-      );
-    } finally {
-      setIsGeneratingAi(false);
-    }
   };
 
   const handleSubmit = async (e: FormEvent) => {
@@ -161,9 +117,7 @@ export function AdvisorPanel({
       return;
     }
     if (!descripcion.trim()) {
-      setFormError(
-        'Agrega una descripción o utiliza el botón "Generar descripción con IA".'
-      );
+      setFormError('Agrega una descripción comercial del inmueble.');
       return;
     }
 
@@ -249,7 +203,7 @@ export function AdvisorPanel({
           <p className="text-sm text-slate-600 max-w-2xl">
             {authUser.role === 'broker'
               ? 'Como Broker, tus propiedades se publican de inmediato en el catálogo con auditoría legal activada.'
-              : 'Registra tu captación con Gemini AI. El inmueble pasará a revisión del Broker para certificar su sello legal.'}
+              : 'Registra tu captación con servicios garantizados y datos privados del propietario. El inmueble pasará a revisión del Broker para certificar su sello legal.'}
           </p>
         </div>
 
@@ -616,54 +570,24 @@ export function AdvisorPanel({
           </div>
         </div>
 
-        {/* Section 3: Descripción con Gemini AI */}
+        {/* Section 3: Descripción comercial */}
         <div className="space-y-3">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-2 border-b border-slate-100">
-            <div>
-              <h2 className="font-display text-base font-bold text-navy-900">
-                3. Descripción comercial optimizada
-              </h2>
-              <p className="text-xs text-slate-500">
-                Completa los datos anteriores y usa Gemini AI para redactar el
-                copy listo para portales e Instagram.
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={handleGenerateDescription}
-              disabled={isGeneratingAi}
-              className="inline-flex items-center justify-center gap-2 min-h-[44px] px-4 py-2 rounded-xl bg-navy-900 hover:bg-navy-800 disabled:opacity-60 text-white text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
-            >
-              {isGeneratingAi ? (
-                <>
-                  <Loader2 className="w-4 h-4 animate-spin text-emerald-400" />
-                  <span>Redactando copy...</span>
-                </>
-              ) : (
-                <>
-                  <Sparkles className="w-4 h-4 text-emerald-400" />
-                  <span>Generar descripción con IA</span>
-                </>
-              )}
-            </button>
+          <div className="pb-2 border-b border-slate-100">
+            <h2 className="font-display text-base font-bold text-navy-900">
+              3. Descripción comercial
+            </h2>
+            <p className="text-xs text-slate-500">
+              Redacta los detalles, distribución y ventajas del inmueble para tu
+              catálogo público, redes y ficha PDF.
+            </p>
           </div>
-
-          {aiError && (
-            <div
-              role="alert"
-              className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs sm:text-sm flex items-center gap-2"
-            >
-              <AlertCircle className="w-4 h-4 shrink-0 text-amber-700" />
-              <span>{aiError}</span>
-            </div>
-          )}
 
           <textarea
             id="descripcion-textarea"
             rows={6}
             value={descripcion}
             onChange={(e) => setDescripcion(e.target.value)}
-            placeholder="Describe las bondades del inmueble o haz clic en 'Generar descripción con IA'..."
+            placeholder="Describe las bondades, distribución, acabados y entorno del inmueble..."
             className="w-full p-4 text-sm bg-slate-50 border border-slate-200 rounded-xl leading-relaxed focus:bg-white focus:outline-none focus:ring-2 focus:ring-navy-900/20 focus:border-navy-900"
           />
         </div>

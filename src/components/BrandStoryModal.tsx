@@ -1,8 +1,8 @@
 import { useEffect } from 'react';
 import {
-  Bot,
   CheckCircle2,
   Compass,
+  Lock,
   MessageCircle,
   Palette,
   ShieldCheck,
@@ -42,7 +42,7 @@ export function BrandStoryModal({
   const cleanPhone =
     (brandConfig.contactWhatsapp || '584142880140').replace(/\D/g, '') ||
     '584142880140';
-  const waText = `Hola, quiero solicitar una demostración del "${WHITE_LABEL_PACKAGE.name}" (${WHITE_LABEL_PACKAGE.priceLabel}) para implementar mi agencia inmobiliaria con ${CATASTRAVE_STORY.brandName} y ${CATASTRAVE_STORY.aiName}.`;
+  const waText = `Hola, quiero solicitar una demostración del "${WHITE_LABEL_PACKAGE.name}" (${WHITE_LABEL_PACKAGE.priceLabel}) para implementar mi agencia inmobiliaria con ${CATASTRAVE_STORY.brandName}.`;
   const waLink = `https://wa.me/${cleanPhone}?text=${encodeURIComponent(
     waText
   )}`;
@@ -86,8 +86,7 @@ export function BrandStoryModal({
                 style={{ color: 'var(--brand-accent-on-dark)' }}
                 className="text-[11px] font-semibold"
               >
-                Propuesta Comercial · {brandConfig.brandName} &{' '}
-                {CATASTRAVE_STORY.aiName}
+                Propuesta Comercial · {brandConfig.brandName}
               </p>
               <h2
                 id="story-modal-title"
@@ -148,19 +147,19 @@ export function BrandStoryModal({
                 className="p-4 sm:p-5 rounded-2xl space-y-2"
               >
                 <div className="flex items-center gap-2">
-                  <Bot
+                  <Lock
                     style={{ color: 'var(--brand-accent-on-dark)' }}
                     className="w-4 h-4 shrink-0"
                   />
                   <p className="font-display text-sm font-bold">
-                    Motor inteligente: {CATASTRAVE_STORY.aiName}
+                    {CATASTRAVE_STORY.vaultTitle}
                   </p>
                 </div>
                 <p
                   style={{ color: 'var(--brand-primary-muted)' }}
                   className="text-xs sm:text-sm leading-relaxed"
                 >
-                  {CATASTRAVE_STORY.aiEtymology}
+                  {CATASTRAVE_STORY.vaultDetail}
                 </p>
               </div>
             </div>
