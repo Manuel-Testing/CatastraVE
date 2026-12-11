@@ -20,6 +20,7 @@ import {
   getStorageDiagnostic,
   hasBrokerAccount,
   initStore,
+  isMediaUrlReferencedByTenant,
   resolveTenant,
 } from './server/store';
 
@@ -83,7 +84,21 @@ app.get('/api/ready', (_req, res) => {
   });
 });
 
-app.get('/api/media/:filename', serveMediaFile);
+app.get('/api/media/:filename', (req, res) => {
+  const tenantQuery =
+    typeof req.query.oficina === 'string'
+      ? req.query.oficina
+      : typeof req.query.tenant === 'string'
+        ? req.query.tenant
+        : undefined;
+  const tenant = resolveTenant(tenantQuery, req.hostname);
+  const mediaUrl = `/api/media/${req.params.filename}`;
+  if (!isMediaUrlReferencedByTenant(mediaUrl, tenant.id)) {
+    res.status(404).json({ error: 'Imagen no encontrada.' });
+    return;
+  }
+  serveMediaFile(req, res);
+});
 
 // Consolidated bootstrap endpoint (1 fast round-trip on load, supports ?oficina=<slug>)
 app.get(

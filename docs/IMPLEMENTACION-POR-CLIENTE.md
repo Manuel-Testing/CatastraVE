@@ -261,6 +261,8 @@ Si se conserva el mismo servicio de Render, cambiar el runtime y los comandos de
 | `SUPABASE_SERVICE_ROLE_KEY` | llave service role | sí | solo backend |
 | `SUPABASE_STORAGE_BUCKET` | `property-media` | sí | bucket público |
 | `SUPABASE_VAULT_BUCKET` | `property-vault` | sí | bucket privado |
+| `BACKUP_DIR` | `/opt/render/project/src/.data/backups` | sí | directorio persistente dentro del disco |
+| `BACKUP_ENCRYPTION_KEY` | clave 32 bytes en hexadecimal o base64 | sí | cifrado AES-256-GCM de backups |
 | `ALLOW_RESTORE` | `false` | sí | habilitar solo durante una restauración |
 
 Generar secretos localmente sin imprimirlos:
@@ -404,7 +406,7 @@ El dominio temporal `onrender.com` sirve para validación; la entrega comercial 
 
 Supabase Free no debe tratarse como respaldo gestionado de producción: el proyecto puede pausarse y el plan Free no incluye los backups diarios gestionados de Pro. Supabase Pro ofrece backups diarios de la base de datos con retención de 7 días; estos no sustituyen una copia de objetos de Storage, incluyendo imágenes y bóveda.
 
-El ZIP generado por CatastraVE puede contener datos, media, bóveda y un manifest con hashes de integridad. **El comando actual es manual y no cifra el archivo.** Los hashes permiten detectar cambios; no protegen la confidencialidad. No guardar un ZIP sin cifrar en el repositorio, en el disco público de Render ni en una carpeta compartida sin control de acceso.
+El ZIP generado por CatastraVE puede contener datos, media, bóveda y un manifest con hashes de integridad. El archivo se cifra con AES-256-GCM cuando `BACKUP_ENCRYPTION_KEY` está configurada. En producción, `BACKUP_DIR` y `BACKUP_ENCRYPTION_KEY` son obligatorias.
 
 Crear un backup manual:
 
@@ -412,13 +414,13 @@ Crear un backup manual:
 bun run backup:create -- --source supabase --output backups/<slug>-<fecha>.zip
 ```
 
-El backup incluye información sensible, como hashes de contraseñas y documentos privados. Antes de considerarlo una copia operativa externa, cifrarlo con un mecanismo aprobado, trasladarlo a un destino con acceso restringido, registrar su retención y comprobar su integridad. El script no programa ni cifra automáticamente esos pasos.
+El backup incluye información sensible, como hashes de contraseñas y documentos privados. El script cifra el ZIP y verifica hashes al restaurar, pero no automatiza una copia externa. Trasladar el archivo cifrado a un destino con acceso restringido, registrar su retención y comprobar su integridad.
 
 La restauración exige `--confirm` y, en producción, `ALLOW_RESTORE=true`. El flujo actual sincroniza los registros del archivo con el destino; no se debe tratar como sustitución completa y atómica de la base existente ni como garantía de rollback. Probar primero en un proyecto Supabase aislado y comparar conteos, archivos y hashes. No restaurar directamente sobre producción sin una ventana aprobada y una copia previa.
 
 La exportación JSON del panel Broker es distinta al ZIP técnico: contiene un snapshot de registros, pero no los archivos binarios de la bóveda o las imágenes.
 
-**Estado operativo:** los comandos existen, pero no hay evidencia de un plan de respaldo cifrado y programado ni de un restore drill recurrente para cada agencia. No prometer frecuencia automática, RPO o RTO hasta implementar el proceso y medirlo.
+**Estado operativo:** el CLI cifra y verifica backups, y Render puede persistirlos dentro de `/.data`. Falta automatizar una copia externa y un restore drill recurrente para cada agencia. No prometer frecuencia automática, RPO o RTO hasta implementar esos procesos y medirlos.
 
 ---
 

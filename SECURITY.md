@@ -2,12 +2,12 @@
 
 ## Invariantes
 
-### 1. Aislamiento multi-tenant en referencias de archivos
+### 1. Aislamiento multi-tenant en lectura y borrado de archivos
 
-- **Qué es:** el borrado físico de imágenes solo ocurre después de comprobar referencias de propiedades y logos de todos los tenants.
-- **Dónde vive:** `server/store.ts:1188-1199` reúne imágenes de todas las propiedades y todos los logos; `server/routes/properties.ts:593-595` usa esa lista antes de borrar una imagen.
-- **Cómo se rompe:** una limpieza que vuelva a usar `getAllProperties(user.tenantId)` puede borrar una imagen todavía referenciada por otra agencia.
-- **Cómo se prueba:** `tests/integration/app.integration.test.ts:104-162` crea una segunda agencia, una propiedad y un logo, y verifica que ambas referencias estén presentes en la lista global.
+- **Qué es:** `/api/media/:filename` resuelve el tenant por host/query y solo sirve el archivo si está referenciado por una propiedad o logo de ese tenant. El borrado también considera referencias globales antes de eliminar físicamente.
+- **Dónde vive:** `server.ts:87-101` resuelve el tenant y aplica el filtro; `server/store.ts:1202-1215` comprueba propiedades y logos; `server/routes/properties.ts:593-595` usa referencias globales antes de borrar.
+- **Cómo se rompe:** eliminar la comprobación del tenant, usar solo `getAllProperties(user.tenantId)` para limpieza, o aceptar filenames sin validar pertenencia.
+- **Cómo se prueba:** `tests/integration/app.integration.test.ts:104-181` crea una segunda agencia y verifica que su hostname puede leer su media, mientras el hostname de otra agencia recibe `404`.
 
 ### 2. Sello “Documentos Verificados”
 
@@ -30,12 +30,12 @@
 - **Cómo se rompe:** volver a `scryptSync`, usar comparación de strings, aceptar registros malformados o reutilizar una sal.
 - **Cómo se prueba:** `tests/unit/security.test.ts:40-55` verifica sal aleatoria, contraseña correcta, contraseña incorrecta y registros malformados.
 
-### 5. Respuesta uniforme de login para cuentas inexistentes e inactivas
+### 5. Uniformidad temporal de login
 
-- **Qué es:** una cuenta inexistente y una cuenta inactiva devuelven el mismo código `401` y el mismo mensaje `Credenciales inválidas.`.
-- **Dónde vive:** `server/routes/auth.ts:334-345`.
-- **Cómo se rompe:** devolver estados distintos para inexistencia, inactividad o contraseña incorrecta.
-- **Cómo se prueba:** `tests/integration/app.integration.test.ts:240-250` desactiva una cuenta y verifica `401` con `Credenciales inválidas.`.
+- **Qué es:** cuentas inexistentes, inactivas y contraseñas incorrectas pasan por scrypt antes de devolver el mismo `401`.
+- **Dónde vive:** `server/routes/auth.ts:334-345` llama al hash dummy o verifica el hash existente; `server/security.ts:59-67` crea el hash dummy.
+- **Cómo se rompe:** retornar antes de scrypt para cuentas inexistentes o inactivas, o cambiar el mensaje/código por estado.
+- **Cómo se prueba:** `tests/unit/security.test.ts:58-60` verifica el hash dummy; `tests/integration/app.integration.test.ts:240-250` verifica el mismo resultado para una cuenta inactiva.
 
 ### 6. Lectura completa de Supabase
 
@@ -51,19 +51,16 @@
 - **Cómo se rompe:** aceptar el remoto vacío sin comparar el estado local, o habilitar el override por defecto.
 - **Cómo se prueba:** `tests/unit/store-empty-remote.test.ts:18-55` cubre espejo local poblado, override explícito y ambos estados vacíos.
 
-### 8. Integridad de backups
+### 8. Cifrado e integridad de backups
 
-- **Qué es:** el backup escribe un manifiesto con SHA-256 de `database.json` y de cada archivo; restore verifica esos hashes antes de usar el contenido.
-- **Dónde vive:** `scripts/backup.ts:349-362` calcula los hashes; `scripts/restore.ts:119-136` verifica base y archivos.
-- **Cómo se rompe:** omitir el manifiesto, cambiar un archivo sin actualizar el hash, o restaurar sin pasar por `verifyArchive`.
-- **Cómo se prueba:** `tests/integration/backup.integration.test.ts:28-121` prueba round-trip; `tests/integration/backup.integration.test.ts:128-160` modifica un hash y exige rechazo.
+- **Qué es:** el backup usa AES-256-GCM con clave configurada y escribe un manifiesto con SHA-256 de `database.json` y cada archivo; restore descifra y verifica hashes.
+- **Dónde vive:** `scripts/backup-common.ts:57-118` procesa clave, cifrado y descifrado; `scripts/backup.ts:309-325` exige clave en producción; `scripts/restore.ts:119-136` descifra y verifica.
+- **Cómo se rompe:** omitir cifrado en producción, usar una clave débil o inválida, alterar el ciphertext, o restaurar sin verificar hashes.
+- **Cómo se prueba:** `tests/integration/backup.integration.test.ts:28-121` prueba cifrado y round-trip; `tests/integration/backup.integration.test.ts:128-160` modifica un hash y exige rechazo.
 
 ## Limitaciones conocidas
 
-- **Login sin uniformidad de tiempo:** `server/routes/auth.ts:334-345` no ejecuta scrypt para cuentas inexistentes o inactivas. Solo las cuentas existentes con contraseña incorrecta llegan a `verifyPassword` en `server/security.ts:37-53`. Por tanto, el código devuelve el mismo mensaje y estado, pero no mantiene el mismo costo temporal.
-- **Backup sin cifrado en reposo:** `scripts/backup.ts:349-425` crea un ZIP con datos y hashes, pero no usa cifrado. `scripts/restore.ts:119-136` solo verifica SHA-256. El archivo se guarda localmente en `projectRoot/backups` por defecto (`scripts/backup.ts:279-285`), no se sube a Supabase Storage ni S3.
-- **Archivo de backup no persistido por el disco de Render:** `render.yaml:47-49` monta el disco persistente solo en `/.data`; el directorio `backups/` queda fuera de ese montaje. El backup debe copiarse a almacenamiento externo antes de una recreación o despliegue.
-- **Lectura de media compartida sin filtro explícito de tenant:** `server.ts:86` registra `/api/media/:filename`, y `server/media.ts:210-239` resuelve el archivo por nombre dentro de `UPLOADS_DIR`; no consulta `tenant_id`. Los logos se recogen globalmente en `server/store.ts:1188-1199`.
+- **Copia externa de backups:** `BACKUP_DIR` mantiene el ZIP dentro del disco persistente de Render, pero el proyecto no automatiza una copia externa a Supabase Storage o S3. Antes de una recreación de cuenta/organización, debe existir una copia externa operativa.
 
 ## Modelo de amenaza
 

@@ -128,6 +128,8 @@ Copia `.env.example` a `.env` y configura los valores. Las variables se cargan a
 | `SUPABASE_STORAGE_BUCKET` | No | Bucket público; default `property-media`. |
 | `SUPABASE_VAULT_BUCKET` | No | Bucket privado; default `property-vault`. |
 | `SUPABASE_ALLOW_EMPTY_REMOTE_REPLACEMENT` | No | Habilita explícitamente reemplazar el espejo local con un remoto vacío. Default `false`. |
+| `BACKUP_DIR` | Sí en producción | Directorio de salida. En Render debe quedar dentro de `/.data`. |
+| `BACKUP_ENCRYPTION_KEY` | Sí en producción | Clave AES-256-GCM de 32 bytes en hexadecimal o base64. |
 | `ALLOW_RESTORE` | Solo restore | Debe ser `true` junto con `--confirm` para restaurar en producción. |
 
 Generación recomendada del secreto:
@@ -240,6 +242,11 @@ Los comandos de backup incluyen:
 - documentos privados de la bóveda;
 - manifest con timestamp, origen, versión y hashes SHA-256.
 
+El ZIP se cifra con AES-256-GCM cuando `BACKUP_ENCRYPTION_KEY` está
+configurada. En producción ambas variables `BACKUP_DIR` y
+`BACKUP_ENCRYPTION_KEY` son obligatorias. En Render, `BACKUP_DIR` debe
+apuntar dentro de `/.data`.
+
 ```bash
 bun run backup:create
 bun run backup:restore -- <archivo.zip> --confirm
@@ -281,3 +288,7 @@ No se incluyen secretos ni archivos `.env` en Git.
 ## 12. Licencia y entrega
 
 El software se distribuye bajo licencia comercial privada (`UNLICENSED`). Los términos de servicio al cliente final se encuentran en `LICENCIA-Y-TERMINOS-MARCA-BLANCA.md`.
+
+Para continuidad técnica entre agentes, consultar `AGENTS.md`. Ese archivo
+resume estado actual, comandos canónicos, invariantes y pendientes; no
+sustituye `SECURITY.md` ni la documentación operativa.

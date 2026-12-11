@@ -4,6 +4,12 @@ import type { Property } from '../src/types/property';
 import type { StoredUser, TenantRecord } from '../server/storage/types';
 
 export const BACKUP_FORMAT_VERSION = 1;
+const ENCRYPTED_BACKUP_MAGIC = Buffer.from(
+  'CATASTRAVE-BACKUP-ENC1\n',
+  'ascii'
+);
+const AES_GCM_IV_LENGTH = 12;
+const AES_GCM_TAG_LENGTH = 16;
 
 export interface BackupDatabase {
   version: number;
@@ -46,6 +52,73 @@ export async function sha256File(filePath: string): Promise<string> {
     hash.update(chunk as Buffer);
   }
   return hash.digest('hex');
+}
+
+export function parseBackupEncryptionKey(raw?: string): Buffer | null {
+  if (!raw?.trim()) return null;
+  const value = raw.trim();
+  if (/^[0-9a-f]{64}$/i.test(value)) {
+    return Buffer.from(value, 'hex');
+  }
+
+  try {
+    const decoded = Buffer.from(value, 'base64');
+    if (
+      decoded.length === 32 &&
+      decoded.toString('base64').replace(/=+$/g, '') ===
+        value.replace(/=+$/g, '')
+    ) {
+      return decoded;
+    }
+  } catch {
+    // Fall through to the error below.
+  }
+
+  throw new Error(
+    'BACKUP_ENCRYPTION_KEY debe ser 32 bytes en hexadecimal o base64.'
+  );
+}
+
+export function encryptBackupBuffer(data: Buffer, key: Buffer): Buffer {
+  const iv = crypto.randomBytes(AES_GCM_IV_LENGTH);
+  const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+  const ciphertext = Buffer.concat([cipher.update(data), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return Buffer.concat([
+    ENCRYPTED_BACKUP_MAGIC,
+    iv,
+    tag,
+    ciphertext,
+  ]);
+}
+
+export function decryptBackupBuffer(data: Buffer, key: Buffer | null): Buffer {
+  if (!data.subarray(0, ENCRYPTED_BACKUP_MAGIC.length).equals(
+    ENCRYPTED_BACKUP_MAGIC
+  )) {
+    return data;
+  }
+  if (!key) {
+    throw new Error('El backup está cifrado; falta BACKUP_ENCRYPTION_KEY.');
+  }
+
+  const ivStart = ENCRYPTED_BACKUP_MAGIC.length;
+  const tagStart = ivStart + AES_GCM_IV_LENGTH;
+  const ciphertextStart = tagStart + AES_GCM_TAG_LENGTH;
+  if (data.length < ciphertextStart) {
+    throw new Error('El backup cifrado está incompleto.');
+  }
+
+  const iv = data.subarray(ivStart, tagStart);
+  const tag = data.subarray(tagStart, ciphertextStart);
+  const ciphertext = data.subarray(ciphertextStart);
+  try {
+    const decipher = crypto.createDecipheriv('aes-256-gcm', key, iv);
+    decipher.setAuthTag(tag);
+    return Buffer.concat([decipher.update(ciphertext), decipher.final()]);
+  } catch {
+    throw new Error('No se pudo descifrar el backup; la clave no es válida.');
+  }
 }
 
 export function isSafeArchivePath(value: string): boolean {

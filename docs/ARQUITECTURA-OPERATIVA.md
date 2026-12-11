@@ -184,6 +184,10 @@ bun run backup:create -- --source supabase --output backups/agencia-2026-01.zip
 
 En modo `auto` se usa Supabase para datos si está configurado y se combinan media local/remota. Si la fuente remota está configurada pero no disponible, el backup falla en lugar de entregar un archivo incompleto.
 
+En producción se exigen `BACKUP_DIR` y `BACKUP_ENCRYPTION_KEY`. El ZIP se
+cifra con AES-256-GCM y se guarda en `BACKUP_DIR`; en Render esa ruta debe
+estar dentro de `/.data`.
+
 ### Restaurar
 
 ```bash
@@ -199,15 +203,17 @@ ALLOW_RESTORE=true
 
 ### Procedimiento recomendado
 
-1. Crear backup y verificar que el ZIP no esté vacío.
-2. Conservar el original cifrado fuera del host.
+1. Crear backup y verificar que el ZIP cifrado no esté vacío.
+2. Copiar el original cifrado a un destino externo con acceso restringido.
 3. Restaurar en un entorno aislado.
 4. Comparar conteos, muestra de hashes y catálogo público.
 5. Ejecutar login, captura, auditoría, bóveda y PDF.
 6. Restaurar producción solo con ventana de mantenimiento y aprobación explícita.
 7. Eliminar copias temporales al terminar.
 
-Los backups incluyen hashes de contraseña y documentos privados: deben cifrarse, restringirse y borrarse según la política de retención.
+Los backups incluyen hashes de contraseña y documentos privados. El archivo
+se cifra con AES-256-GCM y se verifica por hashes al restaurar; debe
+copiarse fuera del host y borrarse según la política de retención.
 
 ---
 

@@ -56,6 +56,17 @@ export async function verifyPassword(
   }
 }
 
+const dummyPasswordHashPromise = hashPassword(
+  crypto.randomBytes(32).toString('hex')
+);
+
+export async function verifyPasswordForUnknownAccount(
+  password: string
+): Promise<boolean> {
+  const dummyHash = await dummyPasswordHashPromise;
+  return verifyPassword(password, dummyHash);
+}
+
 export function verifyMasterPasscode(
   inputPasscode: string,
   envPasscode: string

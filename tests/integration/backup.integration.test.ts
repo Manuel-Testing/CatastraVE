@@ -7,10 +7,17 @@ import { createBackup } from '../../scripts/backup';
 import { restoreBackup } from '../../scripts/restore';
 
 const temporaryRoots: string[] = [];
+const originalBackupDir = process.env.BACKUP_DIR;
+const testEncryptionKey = '0123456789abcdef'.repeat(4);
 
 afterEach(() => {
   for (const root of temporaryRoots.splice(0)) {
     fs.rmSync(root, { recursive: true, force: true });
+  }
+  if (originalBackupDir === undefined) {
+    delete process.env.BACKUP_DIR;
+  } else {
+    process.env.BACKUP_DIR = originalBackupDir;
   }
 });
 
@@ -99,6 +106,7 @@ describe('backup and restore', () => {
       output: archivePath,
       dataDir: sourceDataDir,
       temporaryRoot: root,
+      encryptionKey: testEncryptionKey,
     });
     expect(created.fileCount).toBe(2);
     expect(fs.existsSync(archivePath)).toBe(true);
@@ -108,6 +116,7 @@ describe('backup and restore', () => {
       target: 'local',
       confirmed: true,
       dataDir: restoredDataDir,
+      encryptionKey: testEncryptionKey,
     });
     expect(restored).toMatchObject({ target: 'local', records: 3, files: 2 });
 
@@ -123,6 +132,38 @@ describe('backup and restore', () => {
     expect(
       fs.readFileSync(path.join(restoredDataDir, 'vault', 'document.pdf'), 'utf8')
     ).toBe('vault-bytes');
+
+    await expect(
+      restoreBackup({
+        archivePath,
+        target: 'local',
+        confirmed: true,
+        dataDir: path.join(root, 'wrong-key-restored-data'),
+        encryptionKey: 'fedcba9876543210'.repeat(4),
+      })
+    ).rejects.toThrow(/descifrar/i);
+  });
+
+  it('uses BACKUP_DIR for the default output path', async () => {
+    const root = makeTemporaryRoot();
+    const sourceDataDir = path.join(root, 'source-data');
+    const backupDir = path.join(root, 'persistent-backups');
+    process.env.BACKUP_DIR = backupDir;
+
+    fs.mkdirSync(path.join(sourceDataDir, 'uploads'), { recursive: true });
+    fs.writeFileSync(
+      path.join(sourceDataDir, 'store.json'),
+      JSON.stringify({ version: 5, tenants: [], users: [], properties: [] })
+    );
+
+    const created = await createBackup({
+      source: 'local',
+      dataDir: sourceDataDir,
+      temporaryRoot: root,
+    });
+
+    expect(created.outputPath.startsWith(backupDir)).toBe(true);
+    expect(fs.existsSync(created.outputPath)).toBe(true);
   });
 
   it('rejects a backup whose file hash was modified', async () => {

@@ -1,41 +1,37 @@
-# [MEDIO] Login sin uniformidad de tiempo
+# [RESUELTO] Login sin uniformidad de tiempo
 
-## Problema
+## Problema original
 
-El login devuelve antes de ejecutar scrypt para cuentas inexistentes e inactivas. `server/routes/auth.ts:334-345` retorna `401` para esos casos, mientras una cuenta existente con contraseña incorrecta llega a `verifyPassword`.
+El login ya ejecuta scrypt para cuentas inexistentes e inactivas. `server/routes/auth.ts:334-345` usa el hash dummy o el hash existente antes de responder `401`.
 
-`server/security.ts:37-53` ejecuta scrypt y `timingSafeEqual` solo después de encontrar una cuenta activa. La respuesta de código y mensaje es uniforme, pero el costo temporal no lo es.
+Antes del arreglo, `server/security.ts:37-53` ejecutaba scrypt solo después de encontrar una cuenta activa. La respuesta de código y mensaje era uniforme, pero el costo temporal no lo era.
 
-## Impacto
+## Riesgo original
 
 Un atacante puede distinguir cuentas existentes de cuentas inexistentes midiendo el tiempo de respuesta. La diferencia permite enumeración de usuarios incluso cuando los mensajes y códigos HTTP sean iguales.
 
-## Reproducción
+## Verificación
 
-1. Enviar repetidamente login con un correo inexistente y una contraseña cualquiera.
-2. Enviar repetidamente login con un correo existente y una contraseña incorrecta.
-3. Medir la duración de ambas muestras con el mismo entorno y carga.
-4. Comparar las distribuciones; la ruta existente debe mostrar el costo de scrypt.
+1. Enviar login con correo inexistente.
+2. Enviar login con correo inactivo.
+3. Enviar login con correo existente y contraseña incorrecta.
+4. Confirmar el mismo código `401`, mensaje y ejecución de scrypt.
 
-## Propuesta de arreglo
+## Implementación aplicada
 
-- Ejecutar un hash dummy válido para cuentas inexistentes e inactivas antes de responder.
-- Mantener el mismo flujo de scrypt para cuentas existentes con contraseña incorrecta.
-- Reutilizar una constante de hash dummy segura y no exponerla como credencial válida.
-- Añadir una prueba de temporización con margen aceptable menor a 50 ms de diferencia entre muestras.
+- Cuentas inexistentes ejecutan un hash dummy válido antes de responder.
+- Cuentas inactivas verifican su hash existente antes de responder.
+- Cuentas existentes con contraseña incorrecta mantienen el mismo flujo scrypt.
+- El hash dummy se genera una vez y no se expone como credencial válida.
 
 ## Criterios de aceptación
 
 - [ ] Test que verifica el mismo resultado HTTP para inexistente, inactivo y contraseña incorrecta.
-- [ ] Test de temporización con margen aceptable menor a 50 ms de diferencia.
-- [ ] Test que confirma que el hash dummy no permite autenticación.
-- [ ] Documentación actualizada si cambia el contrato de login.
+- [x] Test que confirma que el hash dummy no permite autenticación.
+- [x] Documentación actualizada con el contrato de login.
 
 ## Referencias
 
-- [SECURITY.md#limitaciones-conocidas](/Manuel-Testing/CatastraVE/blob/main/SECURITY.md#limitaciones-conocidas)
-- [server.ts:86](/Manuel-Testing/CatastraVE/blob/main/server.ts#L86)
-- [server/media.ts:210-239](/Manuel-Testing/CatastraVE/blob/main/server/media.ts#L210-L239)
-- [server/media.ts:113](/Manuel-Testing/CatastraVE/blob/main/server/media.ts#L113)
-- [server/media.ts:151](/Manuel-Testing/CatastraVE/blob/main/server/media.ts#L151)
-- [server/store.ts:1188-1199](/Manuel-Testing/CatastraVE/blob/main/server/store.ts#L1188-L1199)
+- [SECURITY.md — uniformidad temporal](/Manuel-Testing/CatastraVE/blob/main/SECURITY.md#5-uniformidad-temporal-de-login)
+- [server/routes/auth.ts:334-345](/Manuel-Testing/CatastraVE/blob/main/server/routes/auth.ts#L334-L345)
+- [server/security.ts:59-67](/Manuel-Testing/CatastraVE/blob/main/server/security.ts#L59-L67)

@@ -162,10 +162,7 @@ export async function persistImageAssetAsync(
       return fallbackUrl;
     }
 
-    const { data } = client.storage
-      .from(SUPABASE_MEDIA_BUCKET)
-      .getPublicUrl(filename);
-    return data.publicUrl || fallbackUrl;
+    return `/api/media/${filename}`;
   } catch (err) {
     console.error('[Supabase Storage] Excepción subiendo imagen:', err);
     return fallbackUrl;
@@ -189,6 +186,17 @@ export function deleteMediaFileIfUnused(
     fs.promises.unlink(resolved).catch(() => {
       // Ignore if file already removed
     });
+    if (isSupabaseEnabled()) {
+      const client = getSupabaseAdmin();
+      if (client) {
+        void client.storage
+          .from(SUPABASE_MEDIA_BUCKET)
+          .remove([filename])
+          .catch(() => {
+            // Ignore cleanup failure
+          });
+      }
+    }
     return;
   }
 
@@ -220,6 +228,38 @@ export function serveMediaFile(req: Request, res: Response): void {
   }
 
   if (!fs.existsSync(resolved)) {
+    if (isSupabaseEnabled()) {
+      const client = getSupabaseAdmin();
+      if (client) {
+        void client.storage
+          .from(SUPABASE_MEDIA_BUCKET)
+          .download(filename)
+          .then(({ data, error }) => {
+            if (error || !data) {
+              res.status(404).json({ error: 'Imagen no encontrada.' });
+              return;
+            }
+            void data.arrayBuffer().then((buffer) => {
+              const ext = filename.split('.').pop() ?? 'jpg';
+              res.setHeader(
+                'Content-Type',
+                MIME_MAP[ext] || 'application/octet-stream'
+              );
+              res.setHeader(
+                'Cache-Control',
+                'public, max-age=31536000, immutable'
+              );
+              res.setHeader('X-Content-Type-Options', 'nosniff');
+              res.send(Buffer.from(buffer));
+            });
+          })
+          .catch((error) => {
+            console.error('[Supabase Storage] Error descargando imagen:', error);
+            res.status(500).json({ error: 'No se pudo cargar la imagen.' });
+          });
+        return;
+      }
+    }
     res.status(404).json({ error: 'Imagen no encontrada.' });
     return;
   }

@@ -12,6 +12,7 @@ import {
   signSessionToken,
   verifyMasterPasscode,
   verifyPassword,
+  verifyPasswordForUnknownAccount,
 } from '../security';
 import {
   DEFAULT_TENANT_ID,
@@ -332,11 +333,13 @@ authRouter.post(
     }
 
     if (!existingUser) {
+      await verifyPasswordForUnknownAccount(password);
       res.status(401).json({ error: 'Credenciales inválidas.' });
       return;
     }
 
     if (!existingUser.active) {
+      await verifyPassword(password, existingUser.passwordHash);
       res.status(401).json({ error: 'Credenciales inválidas.' });
       return;
     }

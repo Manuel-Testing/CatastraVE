@@ -42,6 +42,10 @@ services:
         value: property-media
       - key: SUPABASE_VAULT_BUCKET
         value: property-vault
+      - key: BACKUP_DIR
+        value: /opt/render/project/src/.data/backups
+      - key: BACKUP_ENCRYPTION_KEY
+        sync: false
       - key: ALLOW_RESTORE
         value: "false"
     disk:

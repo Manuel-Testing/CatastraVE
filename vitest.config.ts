@@ -1,7 +1,13 @@
+import fs from 'node:fs';
 import path from 'node:path';
 import { defineConfig } from 'vitest/config';
 
 const projectRoot = import.meta.dirname;
+const testTempDir = path.join(projectRoot, '.tmp-test');
+fs.mkdirSync(testTempDir, { recursive: true });
+process.env.TEMP = testTempDir;
+process.env.TMP = testTempDir;
+process.env.TMPDIR = testTempDir;
 
 export default defineConfig({
   test: {

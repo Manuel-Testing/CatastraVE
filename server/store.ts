@@ -1199,6 +1199,21 @@ export function getAllReferencedMediaUrls(): string[] {
   return [...new Set(urls.filter(Boolean))];
 }
 
+export function isMediaUrlReferencedByTenant(
+  mediaUrl: string,
+  tenantId: string
+): boolean {
+  const tenant = resolveTenantStrict(tenantId);
+  if (!tenant) return false;
+
+  if (tenant.brandConfig.logoUrl === mediaUrl) return true;
+  return getAllProperties(tenantId).some(
+    (property) =>
+      property.imagenUrl === mediaUrl ||
+      (property.galeriaUrls ?? []).includes(mediaUrl)
+  );
+}
+
 export function findPropertyById(id: string): Property | undefined {
   return loadState().idx.propertiesById.get(id);
 }

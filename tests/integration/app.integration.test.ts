@@ -135,8 +135,10 @@ describe('health and readiness', () => {
         banos: 1,
         puestosEstacionamiento: 1,
         metrosCuadrados: 80,
-        imagenUrl: '/api/media/second-agency.jpg',
-        galeriaUrls: ['/api/media/second-agency.jpg'],
+        imagenUrl: '/api/media/11111111-1111-4111-8111-111111111111.jpg',
+        galeriaUrls: [
+          '/api/media/11111111-1111-4111-8111-111111111111.jpg',
+        ],
         documentosVerificados: false,
         servicios: {
           plantaElectrica: false,
@@ -158,10 +160,29 @@ describe('health and readiness', () => {
 
       expect(getAllReferencedMediaUrls()).toEqual(
         expect.arrayContaining([
-          '/api/media/second-agency.jpg',
+          '/api/media/11111111-1111-4111-8111-111111111111.jpg',
           '/api/media/second-logo.jpg',
         ])
       );
+
+      fs.mkdirSync(testPaths.uploadsDir, { recursive: true });
+      fs.writeFileSync(
+        path.join(
+          testPaths.uploadsDir,
+          '11111111-1111-4111-8111-111111111111.jpg'
+        ),
+        'second-agency-media'
+      );
+
+      const allowed = await request(app)
+        .get('/api/media/11111111-1111-4111-8111-111111111111.jpg')
+        .set('Host', 'second-agency.localhost');
+      expect(allowed.status).toBe(200);
+
+      const denied = await request(app)
+        .get('/api/media/11111111-1111-4111-8111-111111111111.jpg')
+        .set('Host', 'catastrave.localhost');
+      expect(denied.status).toBe(404);
     });
   });
 });

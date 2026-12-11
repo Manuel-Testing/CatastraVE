@@ -278,10 +278,11 @@ export function mapUserToRow(user: StoredUser): UserRow {
 }
 
 export function mapRowToProperty(row: PropertyRow): Property {
-  const galeria =
+  const rawGallery =
     Array.isArray(row.galeria_urls) && row.galeria_urls.length > 0
       ? row.galeria_urls
       : [row.imagen_url];
+  const galeria = rawGallery.map(normalizeSupabaseMediaUrl);
 
   return {
     id: row.id,
@@ -298,7 +299,7 @@ export function mapRowToProperty(row: PropertyRow): Property {
     banos: row.banos,
     puestosEstacionamiento: row.puestos_estacionamiento,
     metrosCuadrados: row.metros_cuadrados,
-    imagenUrl: galeria[0] || row.imagen_url,
+    imagenUrl: galeria[0] || normalizeSupabaseMediaUrl(row.imagen_url),
     galeriaUrls: galeria,
     documentosVerificados: Boolean(row.documentos_verificados),
     servicios: row.servicios ?? {
@@ -327,6 +328,20 @@ export function mapRowToProperty(row: PropertyRow): Property {
     createdAt: row.created_at ?? undefined,
   };
 }
+
+function normalizeSupabaseMediaUrl(rawUrl: string): string {
+  const marker = `/storage/v1/object/public/${SUPABASE_MEDIA_BUCKET}/`;
+  const markerIndex = rawUrl.indexOf(marker);
+  if (markerIndex === -1) return rawUrl;
+  const objectKey = rawUrl
+    .slice(markerIndex + marker.length)
+    .split('?')[0];
+  return SAFE_MEDIA_OBJECT_KEY.test(objectKey)
+    ? `/api/media/${objectKey}`
+    : rawUrl;
+}
+
+const SAFE_MEDIA_OBJECT_KEY = /^[a-f0-9-]{36}\.(jpg|png|webp)$/;
 
 export function mapPropertyToRow(prop: Property, fallbackTenantId: string): PropertyRow {
   return {

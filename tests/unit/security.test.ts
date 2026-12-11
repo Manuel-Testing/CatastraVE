@@ -19,6 +19,7 @@ import {
   signSessionToken,
   verifyMasterPasscode,
   verifyPassword,
+  verifyPasswordForUnknownAccount,
   verifySessionToken,
 } from '../../server/security';
 import { requireAuth } from '../../server/middleware/auth';
@@ -53,6 +54,10 @@ describe('password security', () => {
     expect(await verifyPassword('secret', 'not-a-valid-record')).toBe(false);
     expect(await verifyPassword('secret', 'salt:not-hex')).toBe(false);
     expect(await verifyPassword('secret', 'salt:00')).toBe(false);
+  });
+
+  it('runs a dummy scrypt verification for unknown accounts', async () => {
+    expect(await verifyPasswordForUnknownAccount('secret')).toBe(false);
   });
 
   it('compares the master passcode without accepting length mismatches', () => {

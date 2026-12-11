@@ -62,4 +62,56 @@ describe('Supabase pagination', () => {
       { table: 'properties', from: 1000, to: 1999 },
     ]);
   });
+
+  it('normalizes public Supabase media URLs to the tenant-filtered route', async () => {
+    const { mapRowToProperty } = await import('../../server/supabase');
+    const mediaFilename = '11111111-1111-4111-8111-111111111111.jpg';
+    const row = {
+      id: 'prop-test',
+      tenant_id: 'tenant-test',
+      owner_id: null,
+      codigo: 'TEST-001',
+      titulo: 'Test',
+      operacion: 'Venta',
+      tipo_inmueble: 'Apartamento',
+      ciudad: 'Caracas',
+      urbanizacion: '',
+      precio_usd: 1,
+      habitaciones: 1,
+      banos: 1,
+      puestos_estacionamiento: 0,
+      metros_cuadrados: 1,
+      imagen_url: `https://example.supabase.co/storage/v1/object/public/property-media/${mediaFilename}`,
+      galeria_urls: [
+        `https://example.supabase.co/storage/v1/object/public/property-media/${mediaFilename}`,
+      ],
+      documentos_verificados: false,
+      servicios: {
+        plantaElectrica: false,
+        pozoAgua: false,
+        fibraOptica: false,
+        vigilancia247: false,
+      },
+      estado_legal: {
+        fichaCatastral: '',
+        solvenciaMunicipal: '',
+        registroPublico: '',
+        condominioSolvente: true,
+        fechaAuditoria: '',
+      },
+      descripcion: '',
+      asesor_nombre: '',
+      asesor_telefono: '',
+      estado_publicacion: 'publicada',
+      is_demo: false,
+      captacion_control: null,
+      auditoria_broker: null,
+      recaudos_privados: [],
+      created_at: '',
+    } satisfies Parameters<typeof mapRowToProperty>[0];
+
+    const property = mapRowToProperty(row);
+    expect(property.imagenUrl).toBe(`/api/media/${mediaFilename}`);
+    expect(property.galeriaUrls).toEqual([`/api/media/${mediaFilename}`]);
+  });
 });

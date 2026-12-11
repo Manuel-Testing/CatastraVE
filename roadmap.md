@@ -69,7 +69,8 @@ Completar antes de prometer disponibilidad, recuperación o soporte de producci�
 
 ### P0.2. Backup, restauración y salida del Cliente
 
-- [ ] Definir destino externo, cifrado, acceso, periodicidad y retención del ZIP completo; el CLI actual crea un ZIP manual y no lo cifra ni programa.
+- [ ] Definir destino externo, acceso, periodicidad y retención del ZIP completo; el CLI cifra el ZIP, pero no automatiza la copia externa ni la programación.
+- [x] Cifrado AES-256-GCM y verificación por hashes en create/restore.
 - [ ] Añadir paginación al listado de objetos del backup: hoy solicita como máximo 1.000 objetos por prefijo y no pagina el resultado.
 - [ ] Probar backup de Supabase más imágenes y bóveda, verificando que incluya todos los registros y objetos, incluidos casos con más de 1.000 archivos.
 - [ ] Restaurar en un proyecto aislado y comparar registros, muestras de archivos y hashes. El restore actual no debe tratarse como reemplazo atómico del destino.
@@ -104,7 +105,7 @@ Completar antes de prometer disponibilidad, recuperación o soporte de producci�
 
 - [ ] Estandarizar altas/bajas con un inventario por agencia: IDs cloud, dominio, secretos, versión, costo, responsable, backup y fecha de renovación.
 - [ ] Automatizar creación/configuración de proyectos Supabase, buckets, secretos, recursos y dominios con pasos auditables; hoy el script existente solo prepara nombres de Blueprint Render.
-- [ ] Automatizar backup cifrado y verificación, con alertas ante fallo y restore drills periódicos.
+- [ ] Automatizar copia externa, alertas ante fallo y restore drills periódicos; el cifrado y la verificación ya existen en el CLI.
 - [ ] Reemplazar los accesos directos a Supabase Storage por una interfaz de almacenamiento común solo si se aprueba Cloudflare R2; incluir subida, descarga privada, borrado, backup y restore.
 - [ ] Guardar claves de objeto estables para nuevas imágenes y generar su URL pública desde la configuración, evitando depender del host Supabase en cada registro.
 - [ ] Crear panel o reporte interno de costos reales y consumo por proyecto para detectar excedentes y actualizar cotizaciones.

@@ -21,7 +21,9 @@ import {
   type BackupDatabase,
   type BackupFileEntry,
   type BackupManifest,
+  encryptBackupBuffer,
   normalizeArchivePath,
+  parseBackupEncryptionKey,
   sha256,
   sha256File,
 } from './backup-common';
@@ -35,6 +37,8 @@ export interface CliOptions {
   dataDir?: string;
   /** Test-only override for the staging directory root. */
   temporaryRoot?: string;
+  /** Test-only override for the backup encryption key. */
+  encryptionKey?: string;
 }
 
 interface Asset {
@@ -282,7 +286,10 @@ function buildOutputPath(requested?: string): string {
     .toISOString()
     .replace(/[:.]/g, '-')
     .replace('Z', '');
-  return path.join(projectRoot, 'backups', `catastrave-${timestamp}.zip`);
+  const backupDir = process.env.BACKUP_DIR
+    ? path.resolve(projectRoot, process.env.BACKUP_DIR)
+    : path.join(projectRoot, 'backups');
+  return path.join(backupDir, `catastrave-${timestamp}.zip`);
 }
 
 function readAppVersion(): string {
@@ -299,6 +306,24 @@ function readAppVersion(): string {
 export async function createBackup(
   options: CliOptions = { source: 'auto' }
 ): Promise<{ outputPath: string; fileCount: number }> {
+  const encryptionKey = parseBackupEncryptionKey(
+    options.encryptionKey ?? process.env.BACKUP_ENCRYPTION_KEY
+  );
+  if (process.env.NODE_ENV === 'production' && !encryptionKey) {
+    throw new Error(
+      'BACKUP_ENCRYPTION_KEY es obligatorio para crear backups en producción.'
+    );
+  }
+  if (
+    process.env.NODE_ENV === 'production' &&
+    !options.output &&
+    !process.env.BACKUP_DIR
+  ) {
+    throw new Error(
+      'BACKUP_DIR es obligatorio para crear backups en producción.'
+    );
+  }
+
   const stagingRoot = options.temporaryRoot ?? os.tmpdir();
   fs.mkdirSync(stagingRoot, { recursive: true });
   const stagingDir = fs.mkdtempSync(
@@ -430,6 +455,11 @@ export async function createBackup(
       void archive.finalize();
     });
 
+    const outputData = fs.readFileSync(temporaryOutput);
+    const finalData = encryptionKey
+      ? encryptBackupBuffer(outputData, encryptionKey)
+      : outputData;
+    fs.writeFileSync(temporaryOutput, finalData, { mode: 0o600 });
     fs.renameSync(temporaryOutput, outputPath);
     try {
       fs.chmodSync(outputPath, 0o600);

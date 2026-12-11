@@ -12,6 +12,7 @@ const ignoredDirectories = new Set([
   '.bun-cache',
   '.playwright-browsers',
   '.tmp',
+  '.tmp-test',
   '.acl-reports',
   'node_modules',
   'dist',

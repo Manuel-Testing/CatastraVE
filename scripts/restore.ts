@@ -6,9 +6,11 @@ import { getSupabaseAdmin, syncAllToSupabase } from '../server/supabase';
 import { readSupabaseEnv } from '../server/supabaseEnv';
 import {
   assertManifestFile,
+  decryptBackupBuffer,
   normalizeArchivePath,
   parseBackupDatabase,
   parseBackupManifest,
+  parseBackupEncryptionKey,
   sha256,
   type BackupDatabase,
   type BackupManifest,
@@ -22,6 +24,8 @@ export interface CliOptions {
   confirmed: boolean;
   /** Test-only override; CLI restores always use the project .data directory. */
   dataDir?: string;
+  /** Test-only override for the backup encryption key. */
+  encryptionKey?: string;
 }
 
 interface VerifiedAsset {
@@ -101,7 +105,8 @@ function readRequiredEntry(zip: AdmZip, entryName: string): Buffer {
 }
 
 function verifyArchive(
-  archivePath: string
+  archivePath: string,
+  encryptionKey?: string
 ): {
   database: BackupDatabase;
   manifest: BackupManifest;
@@ -111,7 +116,11 @@ function verifyArchive(
     throw new Error('El archivo de backup no existe.');
   }
 
-  const zip = new AdmZip(archivePath);
+  const archiveData = fs.readFileSync(archivePath);
+  const key = parseBackupEncryptionKey(
+    encryptionKey ?? process.env.BACKUP_ENCRYPTION_KEY
+  );
+  const zip = new AdmZip(decryptBackupBuffer(archiveData, key));
   const manifest = parseBackupManifest(
     readRequiredEntry(zip, 'manifest.json').toString('utf8')
   );
@@ -250,7 +259,7 @@ export async function restoreBackup(options: CliOptions): Promise<{
     throw new Error('En producción el restore exige ALLOW_RESTORE=true.');
   }
 
-  const verified = verifyArchive(options.archivePath);
+  const verified = verifyArchive(options.archivePath, options.encryptionKey);
   const supabaseAvailable = Boolean(
     readSupabaseEnv().url && readSupabaseEnv().serviceRoleKey
   );
