@@ -1,5 +1,4 @@
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -13,10 +12,11 @@ vi.mock('../../server/config', async () => {
     '../../server/config'
   );
   const fsModule = await import('node:fs');
-  const osModule = await import('node:os');
   const pathModule = await import('node:path');
+  const temporaryRoot = pathModule.join(process.cwd(), '.tmp-test');
+  fsModule.mkdirSync(temporaryRoot, { recursive: true });
   const root = fsModule.mkdtempSync(
-    pathModule.join(osModule.tmpdir(), 'catastrave-bootstrap-')
+    pathModule.join(temporaryRoot, 'catastrave-bootstrap-')
   );
   const dataDir = pathModule.join(root, '.data');
 

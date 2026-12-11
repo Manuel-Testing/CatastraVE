@@ -689,7 +689,7 @@ export function AdvisorPanel({
                   inputMode="tel"
                   value={asesorTelefono}
                   onChange={(e) => setAsesorTelefono(e.target.value)}
-                  placeholder="584142880140"
+                  placeholder="Ej. 584000000000"
                   className="w-full min-h-[42px] px-3 py-2 text-sm font-mono bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:border-navy-900"
                 />
               </div>

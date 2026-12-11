@@ -29,6 +29,7 @@ import {
   findUserByEmail,
   findUserById,
   getAllProperties,
+  getAllReferencedMediaUrls,
   getBrandConfig,
   getPublicProperties,
   getUsers,
@@ -82,7 +83,7 @@ adminRouter.post(
     const name = sanitizeText(req.body?.name, 80);
     const email = sanitizeText(req.body?.email, 120).toLowerCase();
     const phone =
-      sanitizeText(req.body?.phone, 24).replace(/\D/g, '') || '584142880140';
+      sanitizeText(req.body?.phone, 24).replace(/\D/g, '');
     const cityRaw = sanitizeText(req.body?.city, 40) as Ciudad;
     const password =
       typeof req.body?.password === 'string' ? req.body.password : '';
@@ -113,7 +114,7 @@ adminRouter.post(
       role: roleRaw,
       phone,
       city,
-      passwordHash: hashPassword(password),
+      passwordHash: await hashPassword(password),
       mustChangePassword: roleRaw === 'asesor',
     });
 
@@ -160,7 +161,7 @@ adminRouter.patch(
       req.body.newPassword.length >= 8 &&
       req.body.newPassword.length <= 128
     ) {
-      patch.passwordHash = hashPassword(req.body.newPassword);
+      patch.passwordHash = await hashPassword(req.body.newPassword);
       patch.mustChangePassword = target.role === 'asesor';
       patch.recoveryCodeHash = undefined;
       patch.recoveryCodeExpiresAt = undefined;
@@ -204,7 +205,7 @@ adminRouter.post(
     const expiresAt = Date.now() + 30 * 60 * 1000;
 
     const updated = await updateUser(id, {
-      recoveryCodeHash: hashPassword(recoveryCode),
+      recoveryCodeHash: await hashPassword(recoveryCode),
       recoveryCodeExpiresAt: expiresAt,
     });
 
@@ -271,9 +272,6 @@ adminRouter.put(
       const nextLogo = sanitizedLogo
         ? await persistImageAssetAsync(sanitizedLogo, '')
         : '';
-      if (currentBrand.logoUrl && currentBrand.logoUrl !== nextLogo) {
-        deleteMediaFileIfUnused(currentBrand.logoUrl, []);
-      }
       patch.logoUrl = nextLogo;
     }
 
@@ -352,6 +350,15 @@ adminRouter.put(
     }
 
     const updated = await updateBrandConfig(patch, caller.tenantId);
+    if (
+      currentBrand.logoUrl &&
+      currentBrand.logoUrl !== updated.logoUrl
+    ) {
+      deleteMediaFileIfUnused(
+        currentBrand.logoUrl,
+        getAllReferencedMediaUrls()
+      );
+    }
     res.json({ brandConfig: updated });
   })
 );
@@ -387,10 +394,7 @@ adminRouter.post(
 
       // Clean up any orphaned uploaded media and private vault files if all properties were cleared
       if (includeAll) {
-        const remainingUrls = remaining.flatMap((p) => [
-          p.imagenUrl,
-          ...(p.galeriaUrls ?? []),
-        ]);
+        const remainingUrls = getAllReferencedMediaUrls();
         beforeProps.forEach((p) => {
           const urls = [p.imagenUrl, ...(p.galeriaUrls ?? [])].filter(Boolean);
           for (const u of urls) {

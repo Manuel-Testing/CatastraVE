@@ -1,5 +1,4 @@
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Property } from '../../src/types/property';
@@ -16,7 +15,11 @@ afterEach(() => {
 });
 
 function makeTemporaryRoot(): string {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'catastrave-backup-test-'));
+  const temporaryRoot = path.join(process.cwd(), '.tmp-test');
+  fs.mkdirSync(temporaryRoot, { recursive: true });
+  const root = fs.mkdtempSync(
+    path.join(temporaryRoot, 'catastrave-backup-test-')
+  );
   temporaryRoots.push(root);
   return root;
 }
@@ -95,6 +98,7 @@ describe('backup and restore', () => {
       source: 'local',
       output: archivePath,
       dataDir: sourceDataDir,
+      temporaryRoot: root,
     });
     expect(created.fileCount).toBe(2);
     expect(fs.existsSync(archivePath)).toBe(true);
@@ -137,6 +141,7 @@ describe('backup and restore', () => {
       source: 'local',
       output: archivePath,
       dataDir: sourceDataDir,
+      temporaryRoot: root,
     });
 
     const AdmZip = (await import('adm-zip')).default;

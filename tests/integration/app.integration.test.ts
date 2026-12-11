@@ -1,8 +1,8 @@
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import type { Property } from '../../src/types/property';
 
 const testPaths = vi.hoisted(() => ({
   root: '',
@@ -17,10 +17,11 @@ vi.mock('../../server/config', async () => {
     '../../server/config'
   );
   const fsModule = await import('node:fs');
-  const osModule = await import('node:os');
   const pathModule = await import('node:path');
+  const temporaryRoot = pathModule.join(process.cwd(), '.tmp-test');
+  fsModule.mkdirSync(temporaryRoot, { recursive: true });
   const root = fsModule.mkdtempSync(
-    pathModule.join(osModule.tmpdir(), 'catastrave-integration-')
+    pathModule.join(temporaryRoot, 'catastrave-integration-')
   );
   const dataDir = pathModule.join(root, '.data');
 
@@ -40,9 +41,16 @@ vi.mock('../../server/config', async () => {
 });
 
 const { app } = await import('../../server');
-const { createTenantWithBroker, flushStoreSync, initStore } = await import(
-  '../../server/store'
-);
+const {
+  addProperty,
+  createTenantWithBroker,
+  findUserByEmail,
+  flushStoreSync,
+  getAllReferencedMediaUrls,
+  initStore,
+  updateBrandConfig,
+  updateUser,
+} = await import('../../server/store');
 const { hashPassword } = await import('../../server/security');
 
 const broker = {
@@ -64,6 +72,7 @@ const advisor = {
 let brokerToken = '';
 let advisorToken = '';
 let propertyId = '';
+let vaultDocId = '';
 
 function bearer(token: string): [string, string] {
   return ['Authorization', `Bearer ${token}`];
@@ -90,6 +99,70 @@ describe('health and readiness', () => {
     const ready = await request(app).get('/api/ready');
     expect(ready.status).toBe(200);
     expect(ready.body).toMatchObject({ ok: true, status: 'ready' });
+  });
+
+  describe('cross-tenant media reference safety', () => {
+    it('keeps media referenced by another tenant or agency logo', async () => {
+      const secondTenant = await createTenantWithBroker({
+        slug: 'second-agency',
+        brandName: 'Second Agency',
+        tagline: 'Second agency',
+        commercialMode: 'marca_blanca',
+        contactWhatsapp: '',
+        brokerName: 'Second Broker',
+        brokerEmail: 'second-broker@example.com',
+        brokerPhone: '',
+        brokerCity: 'Caracas',
+        brokerPasswordHash: await hashPassword('SecondBrokerPassword123!'),
+        seedStarterProperty: false,
+      });
+
+      await updateBrandConfig(
+        { logoUrl: '/api/media/second-logo.jpg' },
+        secondTenant.tenant.id
+      );
+      await addProperty({
+        id: 'prop-second-agency',
+        tenantId: secondTenant.tenant.id,
+        codigo: 'SEG-001',
+        titulo: 'Second Agency Property',
+        operacion: 'Venta',
+        tipoInmueble: 'Apartamento',
+        ciudad: 'Caracas',
+        urbanizacion: 'Test',
+        precioUsd: 100000,
+        habitaciones: 2,
+        banos: 1,
+        puestosEstacionamiento: 1,
+        metrosCuadrados: 80,
+        imagenUrl: '/api/media/second-agency.jpg',
+        galeriaUrls: ['/api/media/second-agency.jpg'],
+        documentosVerificados: false,
+        servicios: {
+          plantaElectrica: false,
+          pozoAgua: false,
+          fibraOptica: false,
+          vigilancia247: false,
+        },
+        estadoLegal: {
+          fichaCatastral: '',
+          solvenciaMunicipal: '',
+          registroPublico: '',
+          condominioSolvente: true,
+          fechaAuditoria: '',
+        },
+        descripcion: '',
+        asesorNombre: '',
+        asesorTelefono: '',
+      } satisfies Property);
+
+      expect(getAllReferencedMediaUrls()).toEqual(
+        expect.arrayContaining([
+          '/api/media/second-agency.jpg',
+          '/api/media/second-logo.jpg',
+        ])
+      );
+    });
   });
 });
 
@@ -163,6 +236,21 @@ describe('broker claim and advisor onboarding', () => {
       );
     expect(oldSession.status).toBe(401);
   });
+
+  it('does not reveal inactive accounts during login', async () => {
+    const advisorUser = findUserByEmail(advisor.email);
+    expect(advisorUser).not.toBeNull();
+    await updateUser(advisorUser!.id, { active: false });
+
+    const inactiveLogin = await request(app).post('/api/auth/login').send({
+      email: advisor.email,
+      password: 'AdvisorPersonalPassword456!',
+    });
+    expect(inactiveLogin.status).toBe(401);
+    expect(inactiveLogin.body.error).toBe('Credenciales inválidas.');
+
+    await updateUser(advisorUser!.id, { active: true });
+  });
 });
 
 describe('property creation, review and publication', () => {
@@ -213,6 +301,12 @@ describe('property creation, review and publication', () => {
     });
     propertyId = created.body.property.id;
 
+    const genericSealWithoutEvidence = await request(app)
+      .patch(`/api/properties/${propertyId}`)
+      .set(...bearer(brokerToken))
+      .send({ documentosVerificados: true });
+    expect(genericSealWithoutEvidence.status).toBe(400);
+
     const beforeReview = await request(app).get('/api/properties');
     expect(beforeReview.status).toBe(200);
     expect(
@@ -247,6 +341,7 @@ describe('property creation, review and publication', () => {
       });
     expect(vaultUpload.status).toBe(201);
     expect(vaultUpload.body.property.recaudosPrivados).toHaveLength(1);
+    vaultDocId = vaultUpload.body.property.recaudosPrivados[0].id;
 
     const audit = await request(app)
       .post(`/api/properties/${propertyId}/audit`)
@@ -274,6 +369,198 @@ describe('property creation, review and publication', () => {
     );
     expect(JSON.stringify(published)).not.toContain('584199999999');
   });
+
+  it('supports broker edits, gallery updates and public filtering', async () => {
+    const invalidPrice = await request(app)
+      .patch(`/api/properties/${propertyId}`)
+      .set(...bearer(brokerToken))
+      .send({ precioUsd: -1 });
+    expect(invalidPrice.status).toBe(400);
+
+    const edited = await request(app)
+      .patch(`/api/properties/${propertyId}`)
+      .set(...bearer(brokerToken))
+      .send({
+        titulo: 'Propiedad editada',
+        operacion: 'Alquiler',
+        tipoInmueble: 'Casa / Quinta',
+        ciudad: 'Valencia',
+        urbanizacion: 'Urbanización Editada',
+        precioUsd: 950,
+        habitaciones: 4,
+        banos: 3,
+        puestosEstacionamiento: 2,
+        metrosCuadrados: 180,
+        descripcion: 'Descripción editada.',
+        servicios: {
+          plantaElectrica: true,
+          pozoAgua: true,
+          fibraOptica: true,
+          vigilancia247: true,
+        },
+        asesorNombre: 'Asesor Editado',
+        asesorTelefono: '584120000003',
+        fichaCatastralOk: true,
+        solvenciaMunicipalOk: true,
+        registroPublicoOk: true,
+        captacionControl: {
+          exclusividad: 'Compartida',
+          porcentajeComision: 10,
+          propietarioNombre: 'Propietario Editado',
+          propietarioTelefono: '584120000004',
+        },
+        estadoPublicacion: 'publicada',
+        documentosVerificados: true,
+      });
+    expect(edited.status).toBe(200);
+    expect(edited.body.property).toMatchObject({
+      titulo: 'Propiedad editada',
+      operacion: 'Alquiler',
+      documentosVerificados: true,
+    });
+
+    const media = await request(app)
+      .patch(`/api/properties/${propertyId}`)
+      .set(...bearer(brokerToken))
+      .send({
+        galeriaUrls: [
+          'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+        ],
+      });
+    expect(media.status).toBe(200);
+    expect(media.body.property.galeriaUrls).toHaveLength(1);
+
+    const filtered = await request(app)
+      .get('/api/properties')
+      .query({
+        search: 'editada',
+        operacion: 'Alquiler',
+        tipo: 'Casa / Quinta',
+        ciudad: 'Valencia',
+        limit: '10',
+        page: '1',
+      });
+    expect(filtered.status).toBe(200);
+    expect(
+      filtered.body.properties.some(
+        (property: { id: string }) => property.id === propertyId
+      )
+    ).toBe(true);
+  });
+
+  it('allows the owner advisor to edit and rejects unrelated users', async () => {
+    const ownerEdit = await request(app)
+      .patch(`/api/properties/${propertyId}`)
+      .set(...bearer(advisorToken))
+      .send({ descripcion: 'Editada por el asesor propietario.' });
+    expect(ownerEdit.status).toBe(200);
+
+    const forbidden = await request(app)
+      .patch(`/api/properties/${propertyId}`)
+      .set('Authorization', 'Bearer invalid-token')
+      .send({ descripcion: 'No debe aplicarse.' });
+    expect(forbidden.status).toBe(401);
+  });
+
+  it('updates publication channels for broker and advisor roles', async () => {
+    const brokerChannels = await request(app)
+      .patch(`/api/properties/${propertyId}/channels`)
+      .set(...bearer(brokerToken))
+      .send({
+        exclusividad: 'Abierta',
+        porcentajeComision: 12,
+        propietarioNombre: 'Propietario Canales',
+        propietarioTelefono: '584120000005',
+        canales: [
+          {
+            canal: 'facebook_marketplace',
+            publicado: true,
+            urlPublicacion: 'https://example.com/facebook',
+            fechaPublicacion: '2026-12-10',
+            consultasRecibidas: 12,
+            verificadoPorBroker: true,
+          },
+          {
+            canal: 'instagram',
+            publicado: false,
+            urlPublicacion: '',
+            consultasRecibidas: -5,
+          },
+        ],
+      });
+    expect(brokerChannels.status).toBe(200);
+    expect(brokerChannels.body.property.captacionControl.exclusividad).toBe(
+      'Abierta'
+    );
+
+    const advisorChannels = await request(app)
+      .patch(`/api/properties/${propertyId}/channels`)
+      .set(...bearer(advisorToken))
+      .send({
+        canales: [
+          {
+            canal: 'facebook_marketplace',
+            publicado: false,
+            urlPublicacion: '',
+            verificadoPorBroker: true,
+          },
+        ],
+      });
+    expect(advisorChannels.status).toBe(200);
+    expect(
+      advisorChannels.body.property.captacionControl.canales.find(
+        (channel: { canal: string }) =>
+          channel.canal === 'facebook_marketplace'
+      ).verificadoPorBroker
+    ).toBe(false);
+  });
+
+  it('rejects invalid audit and vault requests', async () => {
+    const missingAudit = await request(app)
+      .post('/api/properties/missing-property/audit')
+      .set(...bearer(brokerToken))
+      .send({ estadoAuditoria: 'aprobada' });
+    expect(missingAudit.status).toBe(404);
+
+    const observedWithoutApproval = await request(app)
+      .post(`/api/properties/${propertyId}/audit`)
+      .set(...bearer(brokerToken))
+      .send({
+        estadoAuditoria: 'observaciones',
+        documentosVerificados: true,
+      });
+    expect(observedWithoutApproval.status).toBe(400);
+
+    const invalidVault = await request(app)
+      .post(`/api/properties/${propertyId}/vault`)
+      .set(...bearer(advisorToken))
+      .send({
+        tipo: 'otro',
+        nombreArchivo: 'invalid.txt',
+        dataUrl: 'not-a-data-url',
+      });
+    expect(invalidVault.status).toBe(400);
+
+    const missingVaultView = await request(app)
+      .get(`/api/properties/${propertyId}/vault/missing-document`)
+      .set(...bearer(brokerToken));
+    expect(missingVaultView.status).toBe(404);
+  });
+
+  it('views and deletes private vault documents', async () => {
+    const view = await request(app)
+      .get(`/api/properties/${propertyId}/vault/${vaultDocId}`)
+      .set(...bearer(brokerToken));
+    expect(view.status).toBe(200);
+    expect(view.headers['content-type']).toContain('application/pdf');
+
+    const removed = await request(app)
+      .delete(`/api/properties/${propertyId}/vault/${vaultDocId}`)
+      .set(...bearer(brokerToken));
+    expect(removed.status).toBe(200);
+    expect(removed.body.property.recaudosPrivados).toHaveLength(0);
+  });
+
 });
 
 describe('tenant isolation', () => {
@@ -288,7 +575,7 @@ describe('tenant isolation', () => {
       brokerEmail: 'broker.second@example.com',
       brokerPhone: '584130000000',
       brokerCity: 'Valencia',
-      brokerPasswordHash: hashPassword('SecondBrokerPassword123!'),
+      brokerPasswordHash: await hashPassword('SecondBrokerPassword123!'),
       seedStarterProperty: false,
     });
 
@@ -319,5 +606,18 @@ describe('tenant isolation', () => {
         (property: { id: string }) => property.id === propertyId
       )
     ).toBe(false);
+  });
+
+  it('deletes the property and its orphaned media', async () => {
+    const removed = await request(app)
+      .delete(`/api/properties/${propertyId}`)
+      .set(...bearer(brokerToken));
+    expect(removed.status).toBe(200);
+    expect(removed.body.deletedId).toBe(propertyId);
+
+    const missing = await request(app)
+      .delete(`/api/properties/${propertyId}`)
+      .set(...bearer(brokerToken));
+    expect(missing.status).toBe(404);
   });
 });

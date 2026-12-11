@@ -10,6 +10,7 @@ coverage/
 .bun-cache/
 .playwright-browsers/
 .tmp/
+.tmp-test/
 .acl-reports/
 backups/
 playwright-report/

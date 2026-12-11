@@ -16,14 +16,13 @@ function passesCookieCsrfCheck(req: Request): boolean {
   if (!MUTATION_METHODS.has(req.method.toUpperCase())) return true;
   if (req.headers['x-requested-with'] === 'XMLHttpRequest') return true;
   const origin = req.headers.origin;
-  const forwardedHost =
-    (typeof req.headers['x-forwarded-host'] === 'string'
-      ? req.headers['x-forwarded-host'].split(',')[0].trim()
-      : undefined) || req.headers.host;
-  if (origin && forwardedHost) {
+  if (origin) {
     try {
-      const originHost = new URL(origin).host.toLowerCase();
-      if (originHost === forwardedHost.toLowerCase()) {
+      const originUrl = new URL(origin);
+      if (
+        originUrl.hostname.toLowerCase() === req.hostname.toLowerCase() &&
+        originUrl.protocol === `${req.protocol}:`
+      ) {
         return true;
       }
     } catch {
@@ -163,7 +162,7 @@ export function globalErrorHandler(
 
   if (errObj?.type === 'entity.too.large' || errObj?.status === 413) {
     res.status(413).json({
-      error: 'La solicitud supera el tamaño máximo permitido (5 MB).',
+      error: 'La solicitud supera el tamaño máximo permitido (15 MB).',
     });
     return;
   }

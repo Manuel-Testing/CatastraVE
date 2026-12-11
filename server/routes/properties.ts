@@ -48,6 +48,7 @@ import {
   findUserById,
   generateUniquePropertyCode,
   getAllProperties,
+  getAllReferencedMediaUrls,
   getBrandConfig,
   getPublicProperties,
   queryPublicProperties,
@@ -175,8 +176,8 @@ propertiesRouter.post(
     const asesorTelefono = isBroker
       ? sanitizeText(body.asesorTelefono, 20).replace(/\D/g, '') ||
         dbUser?.phone ||
-        '584142880140'
-      : dbUser?.phone || '584142880140';
+        ''
+      : dbUser?.phone || '';
 
     const codigo = generateUniquePropertyCode(ciudad, user.tenantId);
 
@@ -562,6 +563,17 @@ propertiesRouter.patch(
         patch.estadoPublicacion = body.estadoPublicacion as EstadoPublicacion;
       }
       if (typeof body.documentosVerificados === 'boolean') {
+        if (
+          body.documentosVerificados &&
+          (existing.auditoriaBroker?.estadoAuditoria !== 'aprobada' ||
+            (existing.recaudosPrivados?.length ?? 0) === 0)
+        ) {
+          res.status(400).json({
+            error:
+              'Para otorgar Documentos Verificados se requiere una auditoría aprobada y al menos un documento en la bóveda privada.',
+          });
+          return;
+        }
         patch.documentosVerificados = body.documentosVerificados;
         if (body.documentosVerificados) {
           patch.estadoLegal = {
@@ -578,10 +590,7 @@ propertiesRouter.patch(
 
     const updated = await updateProperty(id, patch);
     if (updated && (patch.galeriaUrls || patch.imagenUrl)) {
-      const allRemainingUrls = getAllProperties(user.tenantId).flatMap((p) => [
-        p.imagenUrl,
-        ...(p.galeriaUrls ?? []),
-      ]);
+      const allRemainingUrls = getAllReferencedMediaUrls();
       for (const oldUrl of prevMediaSet) {
         deleteMediaFileIfUnused(oldUrl, allRemainingUrls);
       }
@@ -1041,10 +1050,7 @@ propertiesRouter.delete(
 
     const removed = await deleteProperty(id);
     if (removed) {
-      const remainingUrls = getAllProperties(user.tenantId).flatMap((p) => [
-        p.imagenUrl,
-        ...(p.galeriaUrls ?? []),
-      ]);
+      const remainingUrls = getAllReferencedMediaUrls();
       const removedUrls = new Set(
         [removed.imagenUrl, ...(removed.galeriaUrls ?? [])].filter(Boolean)
       );

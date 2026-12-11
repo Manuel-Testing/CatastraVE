@@ -114,7 +114,7 @@ export default function App() {
       'Filtra inmuebles por ciudad, tipo, precio y servicios declarados. Cada inmueble con sello Documentos Verificados fue revisado previamente por el Broker.',
     autoApproveAdvisors: false,
     commercialMode: 'marca_blanca',
-    contactWhatsapp: '584142880140',
+    contactWhatsapp: '',
     tenantSlug: 'catastrave',
     logoUrl: '',
     primaryColor: DEFAULT_PRIMARY_COLOR,

@@ -126,6 +126,7 @@ Copia `.env.example` a `.env` y configura los valores. Las variables se cargan a
 | `SUPABASE_SERVICE_ROLE_KEY` | Para Supabase | Llave exclusiva del servidor; nunca se expone al cliente. |
 | `SUPABASE_STORAGE_BUCKET` | No | Bucket público; default `property-media`. |
 | `SUPABASE_VAULT_BUCKET` | No | Bucket privado; default `property-vault`. |
+| `SUPABASE_ALLOW_EMPTY_REMOTE_REPLACEMENT` | No | Habilita explícitamente reemplazar el espejo local con un remoto vacío. Default `false`. |
 | `ALLOW_RESTORE` | Solo restore | Debe ser `true` junto con `--confirm` para restaurar en producción. |
 
 Generación recomendada del secreto:
@@ -182,12 +183,18 @@ Scripts principales:
 
 ```bash
 bun run lint          # typecheck TypeScript strict
+bun run typecheck     # alias explícito de tsc --noEmit
 bun run build         # build del frontend
 bun run test          # suite unitaria + integración
 bun run test:e2e      # Playwright
 bun run test:coverage # cobertura
 bun run render:client -- --slug <cliente> # genera Blueprint por agencia
 ```
+
+El runner canónico del repositorio es Bun 1.4.4. Usa un único instalador
+para `node_modules`: con Bun, ejecuta `bun install` y `bun run typecheck`;
+con npm, ejecuta `npm install` y `npm run typecheck`. No mezcles Bun y npm
+sobre la misma instalación de `node_modules`.
 
 ---
 

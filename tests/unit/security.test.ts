@@ -21,6 +21,7 @@ import {
   verifyPassword,
   verifySessionToken,
 } from '../../server/security';
+import { requireAuth } from '../../server/middleware/auth';
 
 const baseSession = {
   sub: 'usr-test',
@@ -36,22 +37,22 @@ afterEach(() => {
 });
 
 describe('password security', () => {
-  it('hashes with a random salt and verifies only the original password', () => {
-    const first = hashPassword('correct horse battery staple');
-    const second = hashPassword('correct horse battery staple');
+  it('hashes with a random salt and verifies only the original password', async () => {
+    const first = await hashPassword('correct horse battery staple');
+    const second = await hashPassword('correct horse battery staple');
 
     expect(first).not.toBe(second);
     expect(first).not.toContain('correct horse battery staple');
-    expect(verifyPassword('correct horse battery staple', first)).toBe(true);
-    expect(verifyPassword('correct horse battery staple', second)).toBe(true);
-    expect(verifyPassword('incorrect password', first)).toBe(false);
+    expect(await verifyPassword('correct horse battery staple', first)).toBe(true);
+    expect(await verifyPassword('correct horse battery staple', second)).toBe(true);
+    expect(await verifyPassword('incorrect password', first)).toBe(false);
   });
 
-  it('rejects malformed password records without throwing', () => {
-    expect(verifyPassword('secret', '')).toBe(false);
-    expect(verifyPassword('secret', 'not-a-valid-record')).toBe(false);
-    expect(verifyPassword('secret', 'salt:not-hex')).toBe(false);
-    expect(verifyPassword('secret', 'salt:00')).toBe(false);
+  it('rejects malformed password records without throwing', async () => {
+    expect(await verifyPassword('secret', '')).toBe(false);
+    expect(await verifyPassword('secret', 'not-a-valid-record')).toBe(false);
+    expect(await verifyPassword('secret', 'salt:not-hex')).toBe(false);
+    expect(await verifyPassword('secret', 'salt:00')).toBe(false);
   });
 
   it('compares the master passcode without accepting length mismatches', () => {
@@ -121,7 +122,7 @@ describe('session tokens', () => {
     setSessionCookie(response, 'signed-token');
     expect(response.setHeader).toHaveBeenCalledWith(
       'Set-Cookie',
-      expect.stringContaining('HttpOnly')
+      expect.stringMatching(/HttpOnly.*SameSite=Lax/)
     );
 
     clearSessionCookie(response);
@@ -129,6 +130,28 @@ describe('session tokens', () => {
       'Set-Cookie',
       expect.stringContaining('Max-Age=0')
     );
+  });
+
+  it('ignores a spoofed forwarded host during cookie CSRF validation', () => {
+    const status = vi.fn().mockReturnThis();
+    const json = vi.fn();
+    const next = vi.fn();
+    const request = {
+      method: 'PATCH',
+      headers: {
+        cookie: `${SESSION_COOKIE_NAME}=invalid`,
+        origin: 'https://evil.example',
+        'x-forwarded-host': 'example.com',
+      },
+      hostname: 'example.com',
+      protocol: 'https',
+    } as unknown as Request;
+    const response = { status, json } as unknown as Response;
+
+    requireAuth(request, response, next);
+
+    expect(status).toHaveBeenCalledWith(403);
+    expect(next).not.toHaveBeenCalled();
   });
 });
 

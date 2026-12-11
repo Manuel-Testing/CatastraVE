@@ -25,6 +25,7 @@ export default defineConfig({
         'server/security.ts',
         'server/supabaseEnv.ts',
         'scripts/backup-common.ts',
+        'server/routes/properties.ts',
       ],
       exclude: ['**/*.d.ts'],
       thresholds: {

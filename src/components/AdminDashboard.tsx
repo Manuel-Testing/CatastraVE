@@ -137,7 +137,7 @@ export function AdminDashboard({
     normalizeHexColor(brandConfig.accentColor, DEFAULT_ACCENT_COLOR)
   );
   const [customContactWhatsapp, setCustomContactWhatsapp] = useState(
-    brandConfig.contactWhatsapp ?? '584142880140'
+    brandConfig.contactWhatsapp ?? ''
   );
   const [customContactEmail, setCustomContactEmail] = useState(
     brandConfig.contactEmail ?? ''
@@ -193,7 +193,7 @@ export function AdminDashboard({
     setCustomAccentColor(
       normalizeHexColor(cfg.accentColor, DEFAULT_ACCENT_COLOR)
     );
-    setCustomContactWhatsapp(cfg.contactWhatsapp ?? '584142880140');
+    setCustomContactWhatsapp(cfg.contactWhatsapp ?? '');
     setCustomContactEmail(cfg.contactEmail ?? '');
     setCustomWebsiteUrl(cfg.websiteUrl ?? '');
     setCustomInstagram(cfg.instagramHandle ?? '');
@@ -1601,7 +1601,7 @@ export function AdminDashboard({
                     )}
                   </button>
                   <a
-                    href={`https://wa.me/${issuedRecovery.advisorPhone.replace(/\D/g, '') || '584142880140'}?text=${encodeURIComponent(
+                    href={`https://wa.me/${issuedRecovery.advisorPhone.replace(/\D/g, '')}?text=${encodeURIComponent(
                       `Hola ${issuedRecovery.advisorName}, tu código temporal de recuperación para ${brandConfig.brandName} es: ${issuedRecovery.code} (válido por 30 minutos). Úsalo en "¿Olvidaste tu contraseña?".`
                     )}`}
                     target="_blank"
@@ -2093,7 +2093,7 @@ export function AdminDashboard({
                   inputMode="tel"
                   value={customContactWhatsapp}
                   onChange={(e) => setCustomContactWhatsapp(e.target.value)}
-                  placeholder="584142880140"
+                  placeholder="Ej. 584000000000"
                   className="w-full min-h-[42px] px-3.5 py-2 text-xs font-mono bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:border-navy-900"
                 />
               </div>

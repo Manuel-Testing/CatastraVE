@@ -16,13 +16,28 @@ export interface SessionPayload {
   exp: number;
 }
 
-export function hashPassword(password: string): string {
+function deriveScrypt(password: string, salt: string): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    crypto.scrypt(password, salt, 64, (error, derivedKey) => {
+      if (error) {
+        reject(error);
+        return;
+      }
+      resolve(derivedKey);
+    });
+  });
+}
+
+export async function hashPassword(password: string): Promise<string> {
   const salt = crypto.randomBytes(16).toString('hex');
-  const derived = crypto.scryptSync(password, salt, 64).toString('hex');
+  const derived = (await deriveScrypt(password, salt)).toString('hex');
   return `${salt}:${derived}`;
 }
 
-export function verifyPassword(password: string, storedHash: string): boolean {
+export async function verifyPassword(
+  password: string,
+  storedHash: string
+): Promise<boolean> {
   try {
     if (typeof password !== 'string' || typeof storedHash !== 'string') {
       return false;
@@ -32,7 +47,7 @@ export function verifyPassword(password: string, storedHash: string): boolean {
     const [salt, expectedHex] = parts;
     if (!salt || !/^[a-f0-9]+$/i.test(expectedHex)) return false;
 
-    const actualBuf = crypto.scryptSync(password, salt, 64);
+    const actualBuf = await deriveScrypt(password, salt);
     const expectedBuf = Buffer.from(expectedHex, 'hex');
     if (actualBuf.length !== expectedBuf.length) return false;
     return crypto.timingSafeEqual(actualBuf, expectedBuf);
@@ -159,7 +174,7 @@ export function parseCookieHeader(
 
 function sessionCookieAttributes(): string {
   return serverEnv.isProduction
-    ? 'HttpOnly; Secure; SameSite=None; Partitioned'
+    ? 'HttpOnly; Secure; SameSite=Lax'
     : 'HttpOnly; SameSite=Lax';
 }
 

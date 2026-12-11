@@ -33,6 +33,8 @@ export interface CliOptions {
   output?: string;
   /** Test-only override; CLI backups always use the project .data directory. */
   dataDir?: string;
+  /** Test-only override for the staging directory root. */
+  temporaryRoot?: string;
 }
 
 interface Asset {
@@ -54,7 +56,7 @@ const defaultBrand: BrandConfig = {
   heroDescription: '',
   autoApproveAdvisors: false,
   commercialMode: 'marca_blanca' as BrandConfig['commercialMode'],
-  contactWhatsapp: '584142880140',
+  contactWhatsapp: '',
   tenantSlug: 'catastrave',
   customDomain: '',
   logoUrl: '',
@@ -297,8 +299,10 @@ function readAppVersion(): string {
 export async function createBackup(
   options: CliOptions = { source: 'auto' }
 ): Promise<{ outputPath: string; fileCount: number }> {
+  const stagingRoot = options.temporaryRoot ?? os.tmpdir();
+  fs.mkdirSync(stagingRoot, { recursive: true });
   const stagingDir = fs.mkdtempSync(
-    path.join(os.tmpdir(), 'catastrave-backup-')
+    path.join(stagingRoot, 'catastrave-backup-')
   );
   let temporaryOutput = '';
 

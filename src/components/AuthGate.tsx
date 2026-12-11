@@ -48,7 +48,7 @@ export function AuthGate({
   brokerClaimed,
   envPasscodeConfigured,
   tenantCreationEnabled = false,
-  contactWhatsapp = '584142880140',
+  contactWhatsapp = '',
   sessionNotice,
   onAuthenticated,
   onBackToCatalog,
@@ -59,7 +59,7 @@ export function AuthGate({
   // Claim Broker State
   const [claimName, setClaimName] = useState('Broker Principal');
   const [claimEmail, setClaimEmail] = useState('');
-  const [claimPhone, setClaimPhone] = useState('584142880140');
+  const [claimPhone, setClaimPhone] = useState('');
   const [claimCity, setClaimCity] = useState<Ciudad>('Caracas');
   const [claimPassword, setClaimPassword] = useState('');
 
@@ -270,7 +270,7 @@ export function AuthGate({
     }
   };
 
-  const cleanWhatsapp = contactWhatsapp.replace(/\D/g, '') || '584142880140';
+  const cleanWhatsapp = contactWhatsapp.replace(/\D/g, '');
 
   return (
     <div className="max-w-lg mx-auto px-4 sm:px-6 py-10 sm:py-16">

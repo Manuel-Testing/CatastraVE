@@ -216,7 +216,7 @@ export function mapTenantToRow(tenant: TenantRecord): TenantRow {
     hero_description: cfg.heroDescription ?? '',
     commercial_mode: 'marca_blanca',
     auto_approve_advisors: Boolean(cfg.autoApproveAdvisors),
-    contact_whatsapp: cfg.contactWhatsapp || '584142880140',
+    contact_whatsapp: cfg.contactWhatsapp || '',
     custom_domain: cfg.customDomain ?? '',
     logo_url: cfg.logoUrl ?? '',
     primary_color: cfg.primaryColor || '#0A192F',
@@ -373,29 +373,49 @@ export async function fetchAllFromSupabase(
 
   await ensureSupabaseBuckets();
 
-  const [tenantsRes, usersRes, propsRes] = await Promise.all([
-    client.from('tenants').select('*').order('created_at', { ascending: true }),
-    client.from('users').select('*').order('created_at', { ascending: false }),
-    client.from('properties').select('*').order('created_at', { ascending: false }),
+  const [tenants, users, properties] = await Promise.all([
+    fetchAllRows<TenantRow>(client, 'tenants', 'created_at', true),
+    fetchAllRows<UserRow>(client, 'users', 'created_at', false),
+    fetchAllRows<PropertyRow>(client, 'properties', 'created_at', false),
   ]);
 
-  if (tenantsRes.error) {
-    throw new Error(`Supabase tenants select error: ${tenantsRes.error.message}`);
-  }
-  if (usersRes.error) {
-    throw new Error(`Supabase users select error: ${usersRes.error.message}`);
-  }
-  if (propsRes.error) {
-    throw new Error(`Supabase properties select error: ${propsRes.error.message}`);
+  return {
+    tenants: tenants.map((row) => mapRowToTenant(row, defaultBrand)),
+    users: users.map(mapRowToUser),
+    properties: properties.map(mapRowToProperty),
+  };
+}
+
+const SUPABASE_PAGE_SIZE = 1000;
+
+async function fetchAllRows<T>(
+  client: SupabaseClient,
+  table: 'tenants' | 'users' | 'properties',
+  orderColumn: 'created_at',
+  ascending: boolean
+): Promise<T[]> {
+  const rows: T[] = [];
+  let from = 0;
+
+  while (true) {
+    const to = from + SUPABASE_PAGE_SIZE - 1;
+    const { data, error } = await client
+      .from(table)
+      .select('*')
+      .order(orderColumn, { ascending })
+      .range(from, to);
+
+    if (error) {
+      throw new Error(`Supabase ${table} select error: ${error.message}`);
+    }
+
+    const page = (data ?? []) as T[];
+    rows.push(...page);
+    if (page.length < SUPABASE_PAGE_SIZE) break;
+    from += SUPABASE_PAGE_SIZE;
   }
 
-  return {
-    tenants: (tenantsRes.data as TenantRow[]).map((r) =>
-      mapRowToTenant(r, defaultBrand)
-    ),
-    users: (usersRes.data as UserRow[]).map(mapRowToUser),
-    properties: (propsRes.data as PropertyRow[]).map(mapRowToProperty),
-  };
+  return rows;
 }
 
 export async function syncSupabaseTenantUpsert(

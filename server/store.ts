@@ -15,6 +15,7 @@ import type {
   UserRole,
 } from '../src/types/property';
 import { DATA_DIR, STORE_PATH, getCityCodePrefix } from './config';
+import { serverEnv } from './env';
 import { persistDataUriImageIfNeeded } from './media';
 import {
   fetchAllFromSupabase,
@@ -64,6 +65,32 @@ interface StoreIndexes {
   codesByTenant: Map<string, Set<string>>;
 }
 
+class EmptyRemoteStateError extends Error {
+  constructor() {
+    super(
+      'Supabase remoto vacío; se conservó el espejo local para evitar una sustitución accidental.'
+    );
+    this.name = 'EmptyRemoteStateError';
+  }
+}
+
+export function shouldPreserveLocalForEmptyRemote(
+  local: Pick<PersistedState, 'tenants' | 'users' | 'properties'> | undefined,
+  remote: Pick<PersistedState, 'tenants' | 'users' | 'properties'>,
+  allowReplacement: boolean
+): boolean {
+  const remoteIsEmpty =
+    remote.tenants.length === 0 &&
+    remote.users.length === 0 &&
+    remote.properties.length === 0;
+  const localHasData =
+    local !== undefined &&
+    (local.properties.length > 0 ||
+      local.users.length > 0 ||
+      local.tenants.some((tenant) => tenant.id !== DEFAULT_TENANT_ID));
+  return remoteIsEmpty && localHasData && !allowReplacement;
+}
+
 export const ALL_CANALES: CanalId[] = [
   'facebook_marketplace',
   'portal_franquicia',
@@ -83,7 +110,7 @@ const DEFAULT_BRAND_CONFIG: BrandConfig = {
     'Filtra inmuebles por ciudad, tipo, precio y servicios declarados. Cada inmueble con sello Documentos Verificados fue revisado previamente por el Broker.',
   autoApproveAdvisors: false,
   commercialMode: 'marca_blanca',
-  contactWhatsapp: '584142880140',
+  contactWhatsapp: '',
   tenantSlug: DEFAULT_TENANT_SLUG,
   customDomain: '',
   logoUrl: '',
@@ -593,9 +620,20 @@ function normalizeRemoteState(remote: {
   };
 }
 
-async function fetchAndNormalizeRemote(): Promise<PersistedState> {
+async function fetchAndNormalizeRemote(
+  local?: PersistedState
+): Promise<PersistedState> {
   const remote = await fetchAllFromSupabase(DEFAULT_BRAND_CONFIG);
   if (!remote) throw new Error('Supabase no está configurado');
+  if (
+    shouldPreserveLocalForEmptyRemote(
+      local,
+      remote,
+      serverEnv.allowEmptySupabaseRemoteReplacement
+    )
+  ) {
+    throw new EmptyRemoteStateError();
+  }
   const normalized = normalizeRemoteState(remote);
   for (const tenant of normalized.tenants) {
     await syncSupabaseTenantUpsert(tenant);
@@ -624,7 +662,7 @@ async function attemptSupabaseRecovery(): Promise<void> {
       local.pendingSupabaseDeletes = [];
       await persistLocalState(local);
     }
-    const remote = await fetchAndNormalizeRemote();
+    const remote = await fetchAndNormalizeRemote(memoryState);
     memoryState = remote;
     rebuildIndexes(remote);
     await persistLocalState(remote);
@@ -682,7 +720,7 @@ export async function initStore(): Promise<void> {
       await persistLocalState(local);
     }
 
-    const normalized = await fetchAndNormalizeRemote();
+    const normalized = await fetchAndNormalizeRemote(local);
     memoryState = normalized;
     rebuildIndexes(normalized);
     await persistLocalState(normalized);
@@ -694,7 +732,8 @@ export async function initStore(): Promise<void> {
     const message = err instanceof Error ? err.message : String(err);
     storageDegradedReason = `supabase_error:${message.slice(0, 160)}`;
     lastStorageError = message;
-    local.pendingSupabaseSync = true;
+    local.pendingSupabaseSync =
+      !(err instanceof EmptyRemoteStateError);
     await persistLocalState(local);
     setStorageDiagnostic(
       'local',
@@ -1144,6 +1183,20 @@ export function getAllProperties(tenantId = DEFAULT_TENANT_ID): Property[] {
   return loadState().state.properties.filter(
     (p) => (p.tenantId || DEFAULT_TENANT_ID) === tenantId
   );
+}
+
+export function getAllReferencedMediaUrls(): string[] {
+  const state = loadState().state;
+  const urls = state.properties.flatMap((property) => [
+    property.imagenUrl,
+    ...(property.galeriaUrls ?? []),
+  ]);
+  for (const tenant of state.tenants) {
+    if (tenant.brandConfig.logoUrl) {
+      urls.push(tenant.brandConfig.logoUrl);
+    }
+  }
+  return [...new Set(urls.filter(Boolean))];
 }
 
 export function findPropertyById(id: string): Property | undefined {

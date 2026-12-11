@@ -59,7 +59,7 @@ authRouter.post(
     const name = sanitizeText(req.body?.name, 80);
     const email = sanitizeText(req.body?.email, 120).toLowerCase();
     const phone =
-      sanitizeText(req.body?.phone, 24).replace(/\D/g, '') || '584142880140';
+      sanitizeText(req.body?.phone, 24).replace(/\D/g, '');
     const cityRaw = sanitizeText(req.body?.city, 40) as Ciudad;
     const password =
       typeof req.body?.password === 'string' ? req.body.password : '';
@@ -86,7 +86,7 @@ authRouter.post(
       role: 'broker',
       phone,
       city,
-      passwordHash: hashPassword(password),
+      passwordHash: await hashPassword(password),
     });
 
     const tenant = resolveTenant(DEFAULT_TENANT_ID);
@@ -150,7 +150,7 @@ authRouter.post(
     const brokerName = sanitizeText(req.body?.brokerName, 80);
     const brokerEmail = sanitizeText(req.body?.email, 120).toLowerCase();
     const brokerPhone =
-      sanitizeText(req.body?.phone, 24).replace(/\D/g, '') || '584142880140';
+      sanitizeText(req.body?.phone, 24).replace(/\D/g, '');
     const cityRaw = sanitizeText(req.body?.city, 40) as Ciudad;
     const password =
       typeof req.body?.password === 'string' ? req.body.password : '';
@@ -205,7 +205,7 @@ authRouter.post(
       brokerEmail,
       brokerPhone,
       brokerCity: city,
-      brokerPasswordHash: hashPassword(password),
+      brokerPasswordHash: await hashPassword(password),
       seedStarterProperty: false,
     });
 
@@ -303,9 +303,9 @@ authRouter.post(
           name: 'Broker Principal',
           email,
           role: 'broker',
-          phone: '584142880140',
+          phone: '',
           city: 'Caracas',
-          passwordHash: hashPassword(password),
+          passwordHash: await hashPassword(password),
           // The environment passcode is only a bootstrap/recovery credential.
           // Force the Broker to replace it before using the rest of the panel.
           mustChangePassword: true,
@@ -337,13 +337,11 @@ authRouter.post(
     }
 
     if (!existingUser.active) {
-      res.status(403).json({
-        error: 'Tu cuenta ha sido desactivada por el Broker.',
-      });
+      res.status(401).json({ error: 'Credenciales inválidas.' });
       return;
     }
 
-    if (!verifyPassword(password, existingUser.passwordHash)) {
+    if (!(await verifyPassword(password, existingUser.passwordHash))) {
       res.status(401).json({ error: 'Credenciales inválidas.' });
       return;
     }
@@ -424,7 +422,7 @@ authRouter.post(
 
     const envPasscode = serverEnv.brokerAdminPasscode;
     const currentValid =
-      verifyPassword(currentPassword, dbUser.passwordHash) ||
+      (await verifyPassword(currentPassword, dbUser.passwordHash)) ||
       (dbUser.role === 'broker' &&
         dbUser.tenantId === DEFAULT_TENANT_ID &&
         Boolean(envPasscode) &&
@@ -449,7 +447,7 @@ authRouter.post(
     }
 
     const updated = await updateUser(dbUser.id, {
-      passwordHash: hashPassword(newPassword),
+      passwordHash: await hashPassword(newPassword),
       mustChangePassword: false,
       recoveryCodeHash: undefined,
       recoveryCodeExpiresAt: undefined,
@@ -515,7 +513,7 @@ authRouter.post(
         existingUser.recoveryCodeHash &&
         existingUser.recoveryCodeExpiresAt &&
         existingUser.recoveryCodeExpiresAt > Date.now() &&
-        verifyPassword(recoveryCode, existingUser.recoveryCodeHash)
+        (await verifyPassword(recoveryCode, existingUser.recoveryCodeHash))
     );
 
     if (!existingUser || !isCodeValid) {
@@ -527,7 +525,7 @@ authRouter.post(
     }
 
     const updated = await updateUser(existingUser.id, {
-      passwordHash: hashPassword(newPassword),
+      passwordHash: await hashPassword(newPassword),
       mustChangePassword: false,
       recoveryCodeHash: undefined,
       recoveryCodeExpiresAt: undefined,

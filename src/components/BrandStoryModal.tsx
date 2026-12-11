@@ -39,9 +39,7 @@ export function BrandStoryModal({
 
   if (!isOpen) return null;
 
-  const cleanPhone =
-    (brandConfig.contactWhatsapp || '584142880140').replace(/\D/g, '') ||
-    '584142880140';
+  const cleanPhone = (brandConfig.contactWhatsapp || '').replace(/\D/g, '');
   const waText = `Hola, quiero solicitar una demostración del "${WHITE_LABEL_PACKAGE.name}" (${WHITE_LABEL_PACKAGE.priceLabel}) para implementar mi agencia inmobiliaria con ${CATASTRAVE_STORY.brandName}.`;
   const waLink = `https://wa.me/${cleanPhone}?text=${encodeURIComponent(
     waText

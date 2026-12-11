@@ -54,6 +54,11 @@ function readDeploymentMode(): DeploymentMode {
   throw new Error('DEPLOYMENT_MODE debe ser "dedicated" o "shared".');
 }
 
+function readBoolean(name: string): boolean {
+  const value = readOptional(name).toLowerCase();
+  return value === '1' || value === 'true' || value === 'yes';
+}
+
 const sessionSecret = readSessionSecret();
 const brokerAdminPasscode = readOptional('BROKER_ADMIN_PASSCODE');
 const deploymentMode = readDeploymentMode();
@@ -88,4 +93,6 @@ export const serverEnv = Object.freeze({
   tenantInviteCode,
   deploymentMode,
   trustProxyHops,
+  allowEmptySupabaseRemoteReplacement:
+    readBoolean('SUPABASE_ALLOW_EMPTY_REMOTE_REPLACEMENT'),
 });
