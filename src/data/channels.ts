@@ -67,7 +67,7 @@ export function formatMarketplaceCopy(property: {
   descripcion: string;
 }): string {
   const services: string[] = [];
-  if (property.servicios.plantaElectrica) services.push('Planta Eléctrica 100%');
+  if (property.servicios.plantaElectrica) services.push('Planta eléctrica');
   if (property.servicios.pozoAgua) services.push('Pozo de Agua / Tanque');
   if (property.servicios.fibraOptica) services.push('Fibra Óptica');
   if (property.servicios.vigilancia247) services.push('Vigilancia 24/7');
@@ -77,7 +77,7 @@ export function formatMarketplaceCopy(property: {
     `📍 ${property.urbanizacion}, ${property.ciudad}`,
     `💵 $${property.precioUsd.toLocaleString('en-US')} USD${property.operacion === 'Alquiler' ? ' / mes' : ''}`,
     `📐 ${property.metrosCuadrados} m² · ${property.habitaciones} Hab · ${property.banos} Baños · ${property.puestosEstacionamiento} Estac.`,
-    services.length > 0 ? `✅ Servicios garantizados: ${services.join(' · ')}` : '',
+    services.length > 0 ? `✅ Servicios declarados: ${services.join(' · ')}` : '',
     '',
     property.descripcion,
     '',

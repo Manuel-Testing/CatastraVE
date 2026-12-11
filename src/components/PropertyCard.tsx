@@ -26,6 +26,10 @@ export const PropertyCard = memo(function PropertyCard({
   priority = false,
 }: PropertyCardProps) {
   const formattedPrice = `$${property.precioUsd.toLocaleString('en-US')}`;
+  const servicesVerified = property.documentosVerificados;
+  const serviceLabel = servicesVerified
+    ? 'Servicios verificados por el Broker'
+    : 'Servicios declarados por el asesor, pendientes de verificación';
 
   return (
     <article className="group bg-white rounded-2xl border border-slate-200 overflow-hidden flex flex-col transition-all duration-200 hover:-translate-y-0.5 hover:shadow-lg hover:border-slate-300">
@@ -43,6 +47,13 @@ export const PropertyCard = memo(function PropertyCard({
             className="transition-transform duration-300 group-hover:scale-[1.03]"
           />
           <div className="absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-navy-950/75 via-navy-950/25 to-transparent pointer-events-none" />
+
+          {property.isDemo && (
+            <span className="absolute top-3 left-3 inline-flex items-center rounded-lg border border-amber-300 bg-amber-400 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-amber-950 shadow-sm">
+              <span className="sr-only">Propiedad de demostración: </span>
+              Demo
+            </span>
+          )}
 
           {/* Clean Bottom-Left Price Anchor inside Photo */}
           <div className="absolute bottom-3 left-3.5 right-3.5 flex items-end justify-between gap-2 text-white">
@@ -125,11 +136,11 @@ export const PropertyCard = memo(function PropertyCard({
             <div className="flex items-center justify-between gap-2">
               <div
                 className="flex items-center gap-2 flex-wrap"
-                aria-label="Servicios garantizados activos"
+                aria-label={serviceLabel}
               >
                 {property.servicios.plantaElectrica && (
                   <span
-                    title="Planta Eléctrica 100%"
+                    title="Planta eléctrica"
                     className="inline-flex items-center gap-1 text-[11px] font-medium text-navy-900 bg-slate-100 px-2 py-1 rounded-md"
                   >
                     <Zap className="w-3.5 h-3.5 text-emerald-600 shrink-0" />

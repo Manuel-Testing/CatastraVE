@@ -7,3 +7,10 @@ coverage/
 .env*
 !.env.example
 .data/
+.bun-cache/
+.playwright-browsers/
+.tmp/
+.acl-reports/
+backups/
+playwright-report/
+test-results/

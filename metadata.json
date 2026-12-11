@@ -1,8 +1,6 @@
 {
-  "name": "InmoVerificada VE",
-  "description": "Marketplace inmobiliario verificado y panel de gestión para asesores en Venezuela, con auditoría legal y servicios garantizados.",
+  "name": "CatastraVE",
+  "description": "Plataforma web online de gestión inmobiliaria multi-agencia con catálogo verificado, bóveda privada y auditoría manual del Broker.",
   "requestFramePermissions": [],
-  "majorCapabilities": [
-    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
-  ]
+  "majorCapabilities": []
 }

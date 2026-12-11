@@ -229,7 +229,7 @@ export const FilterBar = memo(function FilterBar({
         </div>
       </div>
 
-      {/* Custom Min / Max USD row + Highlighted Servicios Garantizados */}
+      {/* Custom Min / Max USD row + servicios declarados */}
       <div
         id="servicios-garantizados"
         className="mt-5 pt-5 border-t border-slate-100 flex flex-col lg:flex-row lg:items-center justify-between gap-5"
@@ -238,10 +238,10 @@ export const FilterBar = memo(function FilterBar({
           <div className="flex items-center gap-2 mb-2.5">
             <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
             <h2 className="text-sm font-bold text-navy-900">
-              Servicios Garantizados
+              Servicios declarados
             </h2>
             <span className="text-xs text-slate-500 hidden sm:inline">
-              · Filtra inmuebles con continuidad operativa comprobada
+              · Filtra por los servicios informados por la agencia
             </span>
           </div>
 

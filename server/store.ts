@@ -20,6 +20,7 @@ import {
   fetchAllFromSupabase,
   getSupabaseConfigDiagnostic,
   isSupabaseEnabled,
+  syncAllToSupabase,
   syncSupabasePropertiesBulkUpsert,
   syncSupabasePropertiesDeleteIds,
   syncSupabasePropertyDelete,
@@ -46,6 +47,10 @@ interface PersistedState {
   tenants: TenantRecord[];
   users: StoredUser[];
   properties: Property[];
+  /** Local write-ahead marker used to replay durable changes after a remote outage. */
+  pendingSupabaseSync?: boolean;
+  /** Property tombstones that must be applied to Supabase during reconciliation. */
+  pendingSupabaseDeletes?: string[];
   // Legacy v2 field tolerated during migration
   brandConfig?: BrandConfig;
 }
@@ -73,9 +78,9 @@ const LEGACY_FIVE_CITY_HERO =
 const DEFAULT_BRAND_CONFIG: BrandConfig = {
   brandName: 'CatastraVE',
   tagline:
-    'Propiedades verificadas en Venezuela, con servicios y documentación al día.',
+    'Propiedades organizadas en Venezuela, con información revisada por la agencia.',
   heroDescription:
-    'Filtra inmuebles verificados en toda Venezuela por ciudad, tipo de propiedad, planta eléctrica, pozo de agua, fibra óptica y solvencias auditadas antes de agendar tu visita.',
+    'Filtra inmuebles por ciudad, tipo, precio y servicios declarados. Cada inmueble con sello Documentos Verificados fue revisado previamente por el Broker.',
   autoApproveAdvisors: false,
   commercialMode: 'marca_blanca',
   contactWhatsapp: '584142880140',
@@ -264,6 +269,15 @@ function createDemoPropertiesForTenant(
       asesorTelefono: broker?.phone || prop.asesorTelefono,
       estadoPublicacion: 'publicada',
       isDemo: true,
+      documentosVerificados: false,
+      estadoLegal: {
+        ...prop.estadoLegal,
+        fichaCatastral: 'Documentación simulada para demostración',
+        solvenciaMunicipal: 'Documentación simulada para demostración',
+        registroPublico: 'Documentación simulada para demostración',
+        condominioSolvente: false,
+        fechaAuditoria: 'Simulación — sin verificación Broker',
+      },
       createdAt: today,
       captacionControl: seeded.captacionControl,
       auditoriaBroker: seeded.auditoriaBroker,
@@ -293,7 +307,15 @@ function createStarterPropertyForTenant(
     ciudad: broker.city,
     urbanizacion: 'Zona Central',
     imagenUrl: GALLERY_PRESETS[0].url,
-    documentosVerificados: true,
+    documentosVerificados: false,
+    estadoLegal: {
+      ...base.estadoLegal,
+      fichaCatastral: 'Documentación simulada para demostración',
+      solvenciaMunicipal: 'Documentación simulada para demostración',
+      registroPublico: 'Documentación simulada para demostración',
+      condominioSolvente: false,
+      fechaAuditoria: 'Simulación — sin verificación Broker',
+    },
     asesorNombre: broker.name,
     asesorTelefono: broker.phone,
     ownerId: broker.id,
@@ -309,7 +331,7 @@ function createStarterPropertyForTenant(
     },
     auditoriaBroker: {
       estadoAuditoria: 'aprobada',
-      observaciones: `Inmueble inicial listo para probar Solvens IA y ficha PDF en ${brandName}.`,
+      observaciones: `Inmueble inicial listo para probar el catálogo y la ficha PDF de ${brandName}.`,
       auditadoPor: broker.name,
       fechaUltimaAuditoria: todayFormatted,
     },
@@ -340,19 +362,19 @@ function ensureCaptacionDefaults(prop: Property, idx: number): Property {
 
 let memoryState: PersistedState | null = null;
 let indexes: StoreIndexes | null = null;
-let writeInFlight: Promise<void> | null = null;
-let dirtyPending = false;
 let supabaseQueue: Promise<void> = Promise.resolve();
+let activeStorageMode: 'supabase' | 'local' = 'local';
+let storageDegradedReason: string | null = null;
+let lastStorageError: string | null = null;
+let retryTimer: NodeJS.Timeout | null = null;
 
-function enqueueSupabaseSync(task: () => Promise<unknown>): void {
-  if (!isSupabaseEnabled()) return;
-  supabaseQueue = supabaseQueue
-    .then(async () => {
-      await task();
-    })
-    .catch((err) => {
-      console.error('[Supabase Sync] Error en sincronización:', err);
-    });
+function runSupabaseTask<T>(task: () => Promise<T>): Promise<T> {
+  const operation = supabaseQueue.then(task, task);
+  supabaseQueue = operation.then(
+    () => undefined,
+    () => undefined
+  );
+  return operation;
 }
 
 export async function flushSupabaseSync(): Promise<void> {
@@ -398,36 +420,84 @@ function rebuildIndexes(state: PersistedState): StoreIndexes {
   return indexes;
 }
 
-async function performAsyncFlush(): Promise<void> {
-  while (dirtyPending && memoryState) {
-    dirtyPending = false;
-    const snapshot = JSON.stringify(memoryState);
-    try {
-      await fs.promises.mkdir(DATA_DIR, { recursive: true });
-      const uniqueTmp = `${STORE_PATH}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
-      await fs.promises.writeFile(uniqueTmp, snapshot, 'utf8');
-      await fs.promises.rename(uniqueTmp, STORE_PATH);
-    } catch (err) {
-      console.error('Error guardando estado asíncrono del servidor:', err);
-    }
+async function writeStateToDisk(state: PersistedState): Promise<void> {
+  memoryState = state;
+  await fs.promises.mkdir(DATA_DIR, { recursive: true });
+  const uniqueTmp = `${STORE_PATH}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
+  await fs.promises.writeFile(uniqueTmp, JSON.stringify(state), 'utf8');
+  await fs.promises.rename(uniqueTmp, STORE_PATH);
+}
+
+async function persistLocalState(state: PersistedState): Promise<void> {
+  await writeStateToDisk(state);
+}
+
+/**
+ * Persist a mutation locally before attempting the remote write. The pending
+ * marker makes the operation crash-safe: if the process dies after the local
+ * write, startup reconciliation replays it to Supabase.
+ */
+async function persistMutation(
+  state: PersistedState,
+  remoteTask?: () => Promise<void>,
+  pendingDeleteIds?: string[]
+): Promise<void> {
+  memoryState = state;
+
+  if (activeStorageMode !== 'supabase' || !remoteTask) {
+    await persistLocalState(state);
+    return;
   }
-  writeInFlight = null;
+
+  state.pendingSupabaseSync = true;
+  if (pendingDeleteIds && pendingDeleteIds.length > 0) {
+    state.pendingSupabaseDeletes = [
+      ...new Set([...(state.pendingSupabaseDeletes ?? []), ...pendingDeleteIds]),
+    ];
+  }
+  await persistLocalState(state);
+
+  try {
+    await runSupabaseTask(remoteTask);
+    state.pendingSupabaseSync = false;
+    if (pendingDeleteIds && pendingDeleteIds.length > 0) {
+      const completedDeletes = new Set(pendingDeleteIds);
+      state.pendingSupabaseDeletes = (state.pendingSupabaseDeletes ?? []).filter(
+        (id) => !completedDeletes.has(id)
+      );
+    }
+    await persistLocalState(state);
+    storageDegradedReason = null;
+    lastStorageError = null;
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    lastStorageError = message;
+    storageDegradedReason = `supabase_write_error:${message.slice(0, 160)}`;
+    activeStorageMode = 'local';
+    console.error(
+      '[Storage] Falló la escritura remota; se conservó una copia local durable:',
+      message
+    );
+    await persistLocalState(state);
+    setStorageDiagnostic(
+      'local',
+      'supabase_degraded',
+      true,
+      message
+    );
+    scheduleSupabaseRetry();
+  }
 }
 
 function scheduleSave(state: PersistedState): void {
   memoryState = state;
-  if (isSupabaseEnabled()) {
-    return;
-  }
-  dirtyPending = true;
-  if (!writeInFlight) {
-    writeInFlight = performAsyncFlush();
-  }
+  void persistLocalState(state).catch((err) => {
+    console.error('[Storage] No se pudo guardar el estado local:', err);
+  });
 }
 
 export function flushStoreSync(): void {
-  if (isSupabaseEnabled()) return;
-  if (!memoryState || (!dirtyPending && fs.existsSync(STORE_PATH))) return;
+  if (!memoryState) return;
   try {
     if (!fs.existsSync(DATA_DIR)) {
       fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -435,123 +505,209 @@ export function flushStoreSync(): void {
     const tmpPath = `${STORE_PATH}.${process.pid}.sync.tmp`;
     fs.writeFileSync(tmpPath, JSON.stringify(memoryState), 'utf8');
     fs.renameSync(tmpPath, STORE_PATH);
-    dirtyPending = false;
   } catch (err) {
     console.error('Error guardando estado síncrono al cerrar:', err);
   }
 }
 
-let storageDiagnostic: {
+interface StorageDiagnostic {
   mode: 'supabase' | 'local';
   status: string;
-} = {
+  degraded: boolean;
+  pendingSync: boolean;
+  lastError: string | null;
+}
+
+let storageDiagnostic: StorageDiagnostic = {
   mode: 'local',
   status: 'not_initialized',
+  degraded: false,
+  pendingSync: false,
+  lastError: null,
 };
 
-export function getStorageDiagnostic(): {
-  mode: 'supabase' | 'local';
-  status: string;
-} {
-  return storageDiagnostic;
+export function getStorageDiagnostic(): StorageDiagnostic {
+  return {
+    ...storageDiagnostic,
+    pendingSync: memoryState?.pendingSupabaseSync === true,
+  };
+}
+
+function setStorageDiagnostic(
+  mode: 'supabase' | 'local',
+  status: string,
+  degraded = false,
+  error: string | null = null
+): void {
+  activeStorageMode = mode;
+  storageDiagnostic = {
+    mode,
+    status,
+    degraded,
+    pendingSync: memoryState?.pendingSupabaseSync === true,
+    lastError: error,
+  };
+}
+
+function normalizeRemoteState(remote: {
+  tenants: TenantRecord[];
+  users: StoredUser[];
+  properties: Property[];
+}): PersistedState {
+  const tenants = remote.tenants.length > 0 ? [...remote.tenants] : [];
+  for (let i = 0; i < tenants.length; i++) {
+    if (tenants[i].brandConfig.heroDescription === LEGACY_FIVE_CITY_HERO) {
+      tenants[i] = {
+        ...tenants[i],
+        brandConfig: {
+          ...tenants[i].brandConfig,
+          heroDescription: DEFAULT_BRAND_CONFIG.heroDescription,
+        },
+      };
+    }
+  }
+  if (!tenants.some((tenant) => tenant.id === DEFAULT_TENANT_ID)) {
+    tenants.unshift(buildDefaultTenant());
+  }
+
+  const properties = remote.properties.map((property) => {
+    const gallery =
+      Array.isArray(property.galeriaUrls) && property.galeriaUrls.length > 0
+        ? property.galeriaUrls
+        : [property.imagenUrl];
+    return {
+      ...property,
+      tenantId: property.tenantId || DEFAULT_TENANT_ID,
+      imagenUrl: gallery[0] || property.imagenUrl,
+      galeriaUrls: gallery,
+    };
+  });
+
+  return {
+    version: 5,
+    tenants,
+    users: remote.users,
+    properties,
+    pendingSupabaseSync: false,
+    pendingSupabaseDeletes: [],
+  };
+}
+
+async function fetchAndNormalizeRemote(): Promise<PersistedState> {
+  const remote = await fetchAllFromSupabase(DEFAULT_BRAND_CONFIG);
+  if (!remote) throw new Error('Supabase no está configurado');
+  const normalized = normalizeRemoteState(remote);
+  for (const tenant of normalized.tenants) {
+    await syncSupabaseTenantUpsert(tenant);
+  }
+  return normalized;
+}
+
+function scheduleSupabaseRetry(): void {
+  if (retryTimer || !isSupabaseEnabled() || !memoryState?.pendingSupabaseSync) {
+    return;
+  }
+  retryTimer = setTimeout(() => {
+    retryTimer = null;
+    void attemptSupabaseRecovery();
+  }, 60_000);
+  retryTimer.unref();
+}
+
+async function attemptSupabaseRecovery(): Promise<void> {
+  if (!isSupabaseEnabled() || !memoryState) return;
+  const local = memoryState;
+  try {
+    if (local.pendingSupabaseSync) {
+      await runSupabaseTask(() => syncAllToSupabase(local));
+      local.pendingSupabaseSync = false;
+      local.pendingSupabaseDeletes = [];
+      await persistLocalState(local);
+    }
+    const remote = await fetchAndNormalizeRemote();
+    memoryState = remote;
+    rebuildIndexes(remote);
+    await persistLocalState(remote);
+    storageDegradedReason = null;
+    lastStorageError = null;
+    setStorageDiagnostic('supabase', 'reconnected');
+    console.log('[Storage] Conexión Supabase restablecida y datos reconciliados.');
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    storageDegradedReason = `supabase_retry_error:${message.slice(0, 160)}`;
+    lastStorageError = message;
+    setStorageDiagnostic('local', 'supabase_degraded', true, message);
+    scheduleSupabaseRetry();
+  }
 }
 
 export async function initStore(): Promise<void> {
   const cfgDiag = getSupabaseConfigDiagnostic();
   if (!isSupabaseEnabled()) {
     loadState();
-    storageDiagnostic = {
-      mode: 'local',
-      status: !cfgDiag.hasRawUrl
+    setStorageDiagnostic(
+      'local',
+      !cfgDiag.hasRawUrl
         ? 'env_url_missing'
         : !cfgDiag.hasNormalizedUrl
           ? 'env_url_invalid'
-          : 'env_key_missing',
-    };
+          : 'env_key_missing'
+    );
     console.log('[Storage] Modo local activo (.data/store.json).');
     return;
   }
 
   if (cfgDiag.isAnonKey) {
     console.warn(
-      '[Storage] La llave en SUPABASE_SERVICE_ROLE_KEY es pública (anon/publishable). Usa la llave secreta (sb_secret_... o service_role) para permitir escritura.'
+      '[Storage] La llave en SUPABASE_SERVICE_ROLE_KEY es pública (anon/publishable). Se activó el fallback local durable.'
     );
-    loadState();
-    storageDiagnostic = {
-      mode: 'local',
-      status: 'wrong_key_anon_instead_of_service_role',
-    };
+    const local = loadState().state;
+    local.pendingSupabaseSync = true;
+    await persistLocalState(local);
+    setStorageDiagnostic(
+      'local',
+      'wrong_key_anon_instead_of_service_role',
+      true,
+      'SUPABASE_SERVICE_ROLE_KEY no es una llave service_role.'
+    );
     return;
   }
 
+  const local = loadState().state;
   try {
-    const remote = await fetchAllFromSupabase(DEFAULT_BRAND_CONFIG);
-    if (remote) {
-      const tenants = remote.tenants.length > 0 ? [...remote.tenants] : [];
-      for (let i = 0; i < tenants.length; i++) {
-        if (tenants[i].brandConfig.heroDescription === LEGACY_FIVE_CITY_HERO) {
-          tenants[i] = {
-            ...tenants[i],
-            brandConfig: {
-              ...tenants[i].brandConfig,
-              heroDescription: DEFAULT_BRAND_CONFIG.heroDescription,
-            },
-          };
-          await syncSupabaseTenantUpsert(tenants[i]);
-        }
-      }
-      if (!tenants.some((t) => t.id === DEFAULT_TENANT_ID)) {
-        const defTenant = buildDefaultTenant();
-        const upsertRes = await syncSupabaseTenantUpsert(defTenant);
-        if (!upsertRes.ok) {
-          throw new Error(upsertRes.error || 'No se pudo crear tenant base en Supabase');
-        }
-        tenants.unshift(defTenant);
-      }
-
-      const normalizedProps = remote.properties.map((p) => {
-        const galeria =
-          Array.isArray(p.galeriaUrls) && p.galeriaUrls.length > 0
-            ? p.galeriaUrls
-            : [p.imagenUrl];
-        return {
-          ...p,
-          tenantId: p.tenantId || DEFAULT_TENANT_ID,
-          imagenUrl: galeria[0] || p.imagenUrl,
-          galeriaUrls: galeria,
-        };
-      });
-
-      memoryState = {
-        version: 4,
-        tenants,
-        users: remote.users,
-        properties: normalizedProps,
-      };
-      rebuildIndexes(memoryState);
-      storageDiagnostic = {
-        mode: 'supabase',
-        status: 'connected',
-      };
-      console.log(
-        `[Storage] Modo Supabase activo (${tenants.length} oficinas, ${remote.users.length} usuarios, ${normalizedProps.length} propiedades).`
-      );
-      return;
+    if (local.pendingSupabaseSync) {
+      await runSupabaseTask(() => syncAllToSupabase(local));
+      local.pendingSupabaseSync = false;
+      local.pendingSupabaseDeletes = [];
+      await persistLocalState(local);
     }
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    console.warn(
-      '[Storage] No se pudo inicializar Supabase (verifica que hayas ejecutado supabase/schema.sql y tus variables):',
-      msg
-    );
-    storageDiagnostic = {
-      mode: 'local',
-      status: `supabase_error:${msg.slice(0, 120)}`,
-    };
-  }
 
-  loadState();
-  console.log('[Storage] Respaldo local cargado tras aviso de conexión.');
+    const normalized = await fetchAndNormalizeRemote();
+    memoryState = normalized;
+    rebuildIndexes(normalized);
+    await persistLocalState(normalized);
+    setStorageDiagnostic('supabase', 'connected');
+    console.log(
+      `[Storage] Modo Supabase activo (${normalized.tenants.length} oficinas, ${normalized.users.length} usuarios, ${normalized.properties.length} propiedades).`
+    );
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    storageDegradedReason = `supabase_error:${message.slice(0, 160)}`;
+    lastStorageError = message;
+    local.pendingSupabaseSync = true;
+    await persistLocalState(local);
+    setStorageDiagnostic(
+      'local',
+      'supabase_degraded',
+      true,
+      message
+    );
+    console.warn(
+      '[Storage] Supabase no disponible; el fallback local durable quedó activo:',
+      message
+    );
+    scheduleSupabaseRetry();
+  }
 }
 
 function buildDefaultTenant(legacyBrand?: BrandConfig): TenantRecord {
@@ -627,13 +783,19 @@ function loadState(): { state: PersistedState; idx: StoreIndexes } {
       );
 
       memoryState = {
-        version: 4,
+        version: 5,
         tenants: rawTenants,
         users: normalizedUsers,
         properties: migratedProps,
+        pendingSupabaseSync: parsed.pendingSupabaseSync === true,
+        pendingSupabaseDeletes: Array.isArray(parsed.pendingSupabaseDeletes)
+          ? parsed.pendingSupabaseDeletes.filter(
+              (id): id is string => typeof id === 'string'
+            )
+          : [],
       };
       const built = rebuildIndexes(memoryState);
-      if (migratedImages || parsed.version !== 4) {
+      if (migratedImages || parsed.version !== 5) {
         scheduleSave(memoryState);
       }
       return { state: memoryState, idx: built };
@@ -643,7 +805,7 @@ function loadState(): { state: PersistedState; idx: StoreIndexes } {
   }
 
   memoryState = {
-    version: 4,
+    version: 5,
     tenants: [buildDefaultTenant()],
     users: [],
     properties: [],
@@ -684,6 +846,34 @@ export function findTenantBySlug(slug: string): TenantRecord | null {
   if (!normalized) return null;
   const tenant = loadState().idx.tenantsBySlug.get(normalized);
   return tenant && tenant.active ? tenant : null;
+}
+
+export function findTenantByDomain(domain: string): TenantRecord | null {
+  const normalized = domain.trim().toLowerCase();
+  if (!normalized) return null;
+  return (
+    loadState().state.tenants.find(
+      (tenant) =>
+        tenant.active &&
+        tenant.brandConfig.customDomain?.trim().toLowerCase() === normalized
+    ) ?? null
+  );
+}
+
+export function findTenantById(id: string): TenantRecord | null {
+  if (!id) return null;
+  return loadState().idx.tenantsById.get(id) ?? null;
+}
+
+export function resolveTenantStrict(
+  slugOrId?: string
+): TenantRecord | null {
+  if (!slugOrId?.trim()) return null;
+  const value = slugOrId.trim();
+  const byId = loadState().idx.tenantsById.get(value);
+  if (byId?.active) return byId;
+  const bySlug = loadState().idx.tenantsBySlug.get(normalizeSlug(value));
+  return bySlug?.active ? bySlug : null;
 }
 
 export function resolveTenant(
@@ -751,10 +941,10 @@ export function listTenantsSummary(): Array<{
     }));
 }
 
-export function createTenantWithBroker(input: CreateTenantWithBrokerInput): {
+export async function createTenantWithBroker(input: CreateTenantWithBrokerInput): Promise<{
   tenant: TenantRecord;
   broker: StoredUser;
-} {
+}> {
   const { state, idx } = loadState();
   const slug = normalizeSlug(input.slug);
   const tenantId = `tenant-${crypto.randomUUID()}`;
@@ -812,8 +1002,7 @@ export function createTenantWithBroker(input: CreateTenantWithBrokerInput): {
     idx.codesByTenant.set(tenantId, new Set([starter.codigo]));
   }
 
-  scheduleSave(state);
-  enqueueSupabaseSync(async () => {
+  await persistMutation(state, async () => {
     await syncSupabaseTenantUpsert(tenant);
     await syncSupabaseUserUpsert(broker);
     if (starterProp) {
@@ -847,10 +1036,10 @@ export function getBrandConfig(tenantId = DEFAULT_TENANT_ID): BrandConfig {
   };
 }
 
-export function updateBrandConfig(
+export async function updateBrandConfig(
   patch: Partial<BrandConfig>,
   tenantId = DEFAULT_TENANT_ID
-): BrandConfig {
+): Promise<BrandConfig> {
   const { state, idx } = loadState();
   const target = idx.tenantsById.get(tenantId) || resolveTenant(tenantId);
   const pos = state.tenants.findIndex((t) => t.id === target.id);
@@ -870,8 +1059,9 @@ export function updateBrandConfig(
   }
   idx.tenantsById.set(updatedTenant.id, updatedTenant);
   idx.tenantsBySlug.set(updatedTenant.slug, updatedTenant);
-  scheduleSave(state);
-  enqueueSupabaseSync(() => syncSupabaseTenantUpsert(updatedTenant));
+  await persistMutation(state, () =>
+    syncSupabaseTenantUpsert(updatedTenant)
+  );
   return nextConfig;
 }
 
@@ -893,7 +1083,7 @@ export function findUserById(id: string): StoredUser | undefined {
   return loadState().idx.usersById.get(id);
 }
 
-export function createUser(input: CreateUserInput): StoredUser {
+export async function createUser(input: CreateUserInput): Promise<StoredUser> {
   const { state, idx } = loadState();
   const normalizedEmail = input.email.trim().toLowerCase();
   const newUser: StoredUser = {
@@ -913,12 +1103,11 @@ export function createUser(input: CreateUserInput): StoredUser {
   state.users = [newUser, ...state.users];
   idx.usersById.set(newUser.id, newUser);
   idx.usersByEmail.set(normalizedEmail, newUser);
-  scheduleSave(state);
-  enqueueSupabaseSync(() => syncSupabaseUserUpsert(newUser));
+  await persistMutation(state, () => syncSupabaseUserUpsert(newUser));
   return newUser;
 }
 
-export function updateUser(
+export async function updateUser(
   id: string,
   patch: Partial<
     Pick<
@@ -935,7 +1124,7 @@ export function updateUser(
       | 'recoveryCodeExpiresAt'
     >
   >
-): StoredUser | null {
+): Promise<StoredUser | null> {
   const { state, idx } = loadState();
   const pos = state.users.findIndex((u) => u.id === id);
   if (pos === -1) return null;
@@ -947,8 +1136,7 @@ export function updateUser(
     idx.usersByEmail.delete(current.email.toLowerCase());
   }
   idx.usersByEmail.set(updated.email.toLowerCase(), updated);
-  scheduleSave(state);
-  enqueueSupabaseSync(() => syncSupabaseUserUpsert(updated));
+  await persistMutation(state, () => syncSupabaseUserUpsert(updated));
   return updated;
 }
 
@@ -1026,7 +1214,7 @@ export function queryPublicProperties(params: {
   return { properties: list, total, page: 1, totalPages: 1 };
 }
 
-export function addProperty(property: Property): Property {
+export async function addProperty(property: Property): Promise<Property> {
   const { state, idx } = loadState();
   const normalized: Property = {
     ...property,
@@ -1040,46 +1228,47 @@ export function addProperty(property: Property): Property {
     idx.codesByTenant.set(normalized.tenantId!, codeSet);
   }
   codeSet.add(normalized.codigo);
-  scheduleSave(state);
-  enqueueSupabaseSync(() =>
+  await persistMutation(state, () =>
     syncSupabasePropertyUpsert(normalized, normalized.tenantId || DEFAULT_TENANT_ID)
   );
   return normalized;
 }
 
-export function updateProperty(
+export async function updateProperty(
   id: string,
   patch: Partial<Property>
-): Property | null {
+): Promise<Property | null> {
   const { state, idx } = loadState();
   const pos = state.properties.findIndex((p) => p.id === id);
   if (pos === -1) return null;
   const updated = { ...state.properties[pos], ...patch };
   state.properties[pos] = updated;
   idx.propertiesById.set(updated.id, updated);
-  scheduleSave(state);
-  enqueueSupabaseSync(() =>
+  await persistMutation(state, () =>
     syncSupabasePropertyUpsert(updated, updated.tenantId || DEFAULT_TENANT_ID)
   );
   return updated;
 }
 
-export function deleteProperty(id: string): Property | null {
+export async function deleteProperty(id: string): Promise<Property | null> {
   const { state, idx } = loadState();
   const removed = idx.propertiesById.get(id);
   if (!removed) return null;
   state.properties = state.properties.filter((p) => p.id !== id);
   idx.propertiesById.delete(id);
   idx.codesByTenant.get(removed.tenantId || DEFAULT_TENANT_ID)?.delete(removed.codigo);
-  scheduleSave(state);
-  enqueueSupabaseSync(() => syncSupabasePropertyDelete(id));
+  await persistMutation(
+    state,
+    () => syncSupabasePropertyDelete(id),
+    [id]
+  );
   return removed;
 }
 
-export function loadDemoProperties(
+export async function loadDemoProperties(
   tenantId = DEFAULT_TENANT_ID,
   broker?: StoredUser
-): Property[] {
+): Promise<Property[]> {
   const { state } = loadState();
   const resolvedBroker =
     broker ||
@@ -1108,20 +1297,23 @@ export function loadDemoProperties(
 
   state.properties = [...demoProps, ...nonDemoSameTenant, ...otherTenants];
   rebuildIndexes(state);
-  scheduleSave(state);
-  enqueueSupabaseSync(async () => {
-    if (staleDemoIds.length > 0) {
-      await syncSupabasePropertiesDeleteIds(staleDemoIds);
-    }
-    await syncSupabasePropertiesBulkUpsert(demoProps, tenantId);
-  });
+  await persistMutation(
+    state,
+    async () => {
+      if (staleDemoIds.length > 0) {
+        await syncSupabasePropertiesDeleteIds(staleDemoIds);
+      }
+      await syncSupabasePropertiesBulkUpsert(demoProps, tenantId);
+    },
+    staleDemoIds
+  );
   return [...demoProps, ...nonDemoSameTenant];
 }
 
-export function clearDemoProperties(
+export async function clearDemoProperties(
   tenantId = DEFAULT_TENANT_ID,
   includeAll = false
-): { remaining: Property[]; removedCount: number } {
+): Promise<{ remaining: Property[]; removedCount: number }> {
   const { state } = loadState();
   let removedCount = 0;
   const removedIds: string[] = [];
@@ -1139,10 +1331,13 @@ export function clearDemoProperties(
   });
 
   rebuildIndexes(state);
-  scheduleSave(state);
-  if (removedIds.length > 0) {
-    enqueueSupabaseSync(() => syncSupabasePropertiesDeleteIds(removedIds));
-  }
+  await persistMutation(
+    state,
+    removedIds.length > 0
+      ? () => syncSupabasePropertiesDeleteIds(removedIds)
+      : undefined,
+    removedIds
+  );
   return {
     remaining: getAllProperties(tenantId),
     removedCount,

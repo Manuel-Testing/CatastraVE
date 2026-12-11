@@ -1,0 +1,50 @@
+# Blueprint base para una instancia dedicada de CatastraVE.
+#
+# Render usa su runtime nativo de JavaScript/TypeScript. BUN_VERSION y
+# bun.lock garantizan que el build y el runtime usen Bun 1.4.4 de forma
+# reproducible. No se requiere Docker.
+#
+# Para cada agencia se crea un Web Service y un disco con nombres únicos.
+# Los secretos se introducen en Render; nunca se versionan aquí.
+services:
+  - type: web
+    name: catastrave
+    runtime: node
+    plan: 0.5c-512mb
+    region: oregon
+    buildCommand: bun install --frozen-lockfile && bun run build
+    startCommand: bun server.ts
+    # Liveness: no reinicia la app cuando Supabase está temporalmente degradado.
+    # El deploy se acepta con /api/health y la disponibilidad se valida con /api/ready.
+    healthCheckPath: /api/health
+    # Render despliega después de que GitHub Actions approve el commit.
+    autoDeployTrigger: checksPass
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: 10000
+      - key: BUN_VERSION
+        value: 1.4.4
+      - key: DEPLOYMENT_MODE
+        value: dedicated
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: BROKER_ADMIN_PASSCODE
+        sync: false
+      - key: TRUST_PROXY_HOPS
+        value: 1
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: SUPABASE_STORAGE_BUCKET
+        value: property-media
+      - key: SUPABASE_VAULT_BUCKET
+        value: property-vault
+      - key: ALLOW_RESTORE
+        value: "false"
+    disk:
+      name: catastrave-data
+      mountPath: /opt/render/project/src/.data
+      sizeGB: 1

@@ -205,6 +205,55 @@ export async function generatePropertyPdf(
   const SLATE_100: [number, number, number] = [248, 250, 252];
   const BORDER: [number, number, number] = [226, 232, 240];
 
+  const footerContactText = includeAdvisorContact
+    ? `Contacto para agendar visita: ${property.asesorNombre} · WhatsApp +${property.asesorTelefono}`
+    : 'Ficha técnica compartida (Operación MLS / Colegas · Sin teléfono de contacto directo)';
+  const brandMetaParts = [
+    activeBrandName,
+    brandConfig?.websiteUrl?.replace(/^https?:\/\//i, ''),
+    brandConfig?.instagramHandle,
+    brandConfig?.contactEmail,
+    brandConfig?.officeAddress,
+  ].filter((part): part is string => Boolean(part && part.trim()));
+  const footerMetaText = `${brandMetaParts.join(' · ')} · Código ${property.codigo}`;
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.4);
+  const footerContactLines = doc.splitTextToSize(
+    asciiSafe(footerContactText),
+    contentWidth - 30
+  ) as string[];
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(7.2);
+  const footerMetaLines = doc.splitTextToSize(
+    asciiSafe(footerMetaText),
+    contentWidth
+  ) as string[];
+  doc.setFontSize(6.8);
+  const footerNoteLines = brandConfig?.footerNote
+    ? (doc.splitTextToSize(
+        asciiSafe(brandConfig.footerNote),
+        contentWidth
+      ) as string[])
+    : [];
+
+  const footerContactLineHeight = 4.2;
+  const footerMetaLineHeight = 3.4;
+  const footerNoteLineHeight = 3.2;
+  const footerBaseHeight =
+    4.5 +
+    footerContactLines.length * footerContactLineHeight +
+    (footerMetaLines.length > 0 ? 2 + footerMetaLines.length * footerMetaLineHeight : 0);
+  const footerWithNoteHeight =
+    footerBaseHeight +
+    (footerNoteLines.length > 0 ? 2 + footerNoteLines.length * footerNoteLineHeight : 0);
+  const maxRepeatedFooterHeight = 44;
+  const includeNoteInFooter = footerWithNoteHeight <= maxRepeatedFooterHeight;
+  const footerHeight = includeNoteInFooter ? footerWithNoteHeight : footerBaseHeight;
+  const footerTop = pageHeight - footerHeight;
+  const contentBottom = footerTop - 5;
+  const appendixFooterNoteLines = includeNoteInFooter ? [] : footerNoteLines;
+
   const [loadedImage, loadedLogo] = await Promise.all([
     loadImageAsJpegDataUrl(property.imagenUrl),
     loadLogoAsPngDataUrl(brandConfig?.logoUrl),
@@ -268,6 +317,19 @@ export async function generatePropertyPdf(
 
   let y = 33;
 
+  const startContentPage = () => {
+    doc.addPage();
+    y = 20;
+  };
+
+  const ensureContentSpace = (requiredHeight: number) => {
+    if (y + requiredHeight > contentBottom) {
+      startContentPage();
+      return true;
+    }
+    return false;
+  };
+
   // 2. Title + Location (Left) & Price Box (Right)
   const titleMaxWidth = 114;
   doc.setFont('helvetica', 'bold');
@@ -277,10 +339,9 @@ export async function generatePropertyPdf(
     asciiSafe(property.titulo),
     titleMaxWidth
   ) as string[];
-  const clippedTitleLines = titleLines.slice(0, 3);
-  doc.text(clippedTitleLines, margin, y);
+  doc.text(titleLines, margin, y);
 
-  const titleBottomY = y + clippedTitleLines.length * 5.8;
+  const titleBottomY = y + titleLines.length * 5.8;
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(9.5);
   doc.setTextColor(...SLATE_500);
@@ -334,6 +395,8 @@ export async function generatePropertyPdf(
   // 3. Property Photo (Left 96x72mm) + Specs & Guaranteed Services (Right 78mm)
   const imgW = 96;
   const imgH = 72;
+
+  ensureContentSpace(imgH);
 
   if (loadedImage) {
     doc.addImage(loadedImage.dataUrl, 'JPEG', margin, y, imgW, imgH);
@@ -415,14 +478,25 @@ export async function generatePropertyPdf(
   y += imgH + 8;
 
   // 4. Descripción Comercial
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(10.5);
-  doc.setTextColor(...PRIMARY_INK);
-  doc.text('Descripción del inmueble', margin, y);
-  y += 2;
-  doc.setDrawColor(...BORDER);
-  doc.line(margin, y, pageWidth - margin, y);
-  y += 5;
+  const drawDescriptionHeading = (isContinuation = false) => {
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(10.5);
+    doc.setTextColor(...PRIMARY_INK);
+    doc.text(
+      isContinuation
+        ? 'Descripción del inmueble (continuación)'
+        : 'Descripción del inmueble',
+      margin,
+      y
+    );
+    y += 2;
+    doc.setDrawColor(...BORDER);
+    doc.line(margin, y, pageWidth - margin, y);
+    y += 5;
+  };
+
+  ensureContentSpace(18);
+  drawDescriptionHeading();
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(9.2);
@@ -431,34 +505,24 @@ export async function generatePropertyPdf(
     asciiSafe(property.descripcion),
     contentWidth
   ) as string[];
-  const maxDescLines = Math.min(descLines.length, 13);
-  for (let i = 0; i < maxDescLines; i++) {
-    doc.text(descLines[i], margin, y);
+  for (const descLine of descLines) {
+    if (y + 4.3 > contentBottom) {
+      startContentPage();
+      drawDescriptionHeading(true);
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(9.2);
+      doc.setTextColor(...SLATE_700);
+    }
+    doc.text(descLine, margin, y);
     y += 4.3;
   }
 
   y += 4;
 
-  if (y > 214) {
-    doc.addPage();
-    y = 20;
-  }
-
   // 5. Estado Legal Verificado (Left 92mm) & Estimado Financiero (Right 82mm)
   const legalW = 92;
   const finX = margin + legalW + 6;
   const finW = contentWidth - legalW - 6;
-  const boxH = 44;
-
-  doc.setFillColor(...SLATE_100);
-  doc.setDrawColor(...BORDER);
-  doc.roundedRect(margin, y, legalW, boxH, 2, 2, 'FD');
-
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.5);
-  doc.setTextColor(...PRIMARY_INK);
-  doc.text('ESTADO LEGAL AUDITADO', margin + 4, y + 6);
-
   const legalItems: Array<[string, string]> = [
     ['Ficha Catastral:', property.estadoLegal.fichaCatastral],
     ['Solvencias:', property.estadoLegal.solvenciaMunicipal],
@@ -471,20 +535,48 @@ export async function generatePropertyPdf(
     ],
   ];
 
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(7.8);
+  const legalLayouts = legalItems.map(([label, value]) => {
+    const safeValue = asciiSafe(value) || 'Pendiente de verificación';
+    const valueLines = doc.splitTextToSize(
+      safeValue,
+      legalW - 34
+    ) as string[];
+    return {
+      label,
+      valueLines,
+      rowHeight: Math.max(7.2, valueLines.length * 3.6 + 2.4),
+    };
+  });
+  const boxH = Math.max(
+    44,
+    12 + legalLayouts.reduce((total, item) => total + item.rowHeight, 0) + 2
+  );
+
+  ensureContentSpace(boxH);
+
+  doc.setFillColor(...SLATE_100);
+  doc.setDrawColor(...BORDER);
+  doc.roundedRect(margin, y, legalW, boxH, 2, 2, 'FD');
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.5);
+  doc.setTextColor(...PRIMARY_INK);
+  doc.text('ESTADO LEGAL AUDITADO', margin + 4, y + 6);
+
   let legalY = y + 12;
   doc.setFontSize(7.8);
-  legalItems.forEach(([lbl, val]) => {
+  legalLayouts.forEach(({ label, valueLines, rowHeight }) => {
     doc.setFont('helvetica', 'bold');
     doc.setTextColor(...SLATE_700);
-    doc.text(lbl, margin + 4, legalY);
+    doc.text(label, margin + 4, legalY);
     doc.setFont('helvetica', 'normal');
     doc.setTextColor(...SLATE_500);
-    const trimmedVal =
-      asciiSafe(val).length > 36
-        ? `${asciiSafe(val).slice(0, 35)}...`
-        : asciiSafe(val);
-    doc.text(trimmedVal, margin + 30, legalY);
-    legalY += 7.2;
+    valueLines.forEach((valueLine, index) => {
+      doc.text(valueLine, margin + 30, legalY + index * 3.6);
+    });
+    legalY += rowHeight;
   });
 
   // Financial Summary Box
@@ -538,55 +630,84 @@ export async function generatePropertyPdf(
     finY += 8.5;
   });
 
-  // 6. Corporate Branded Footer (never includes owner PII or commissions)
-  const footerY = pageHeight - 21;
-  doc.setDrawColor(...BORDER);
-  doc.line(margin, footerY - 3, pageWidth - margin, footerY - 3);
+  y += boxH + 6;
 
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(9);
-  doc.setTextColor(...PRIMARY_INK);
-  if (includeAdvisorContact) {
-    doc.text(
-      asciiSafe(
-        `Contacto para agendar visita: ${property.asesorNombre} · WhatsApp +${property.asesorTelefono}`
-      ),
-      margin,
-      footerY + 2
-    );
-  } else {
-    doc.text(
-      'Ficha técnica compartida (Operación MLS / Colegas · Sin teléfono de contacto directo)',
-      margin,
-      footerY + 2
-    );
+  if (appendixFooterNoteLines.length > 0) {
+    ensureContentSpace(16);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(10.5);
+    doc.setTextColor(...PRIMARY_INK);
+    doc.text('Información adicional de la marca', margin, y);
+    y += 5;
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8);
+    doc.setTextColor(...SLATE_700);
+    appendixFooterNoteLines.forEach((noteLine) => {
+      if (y + 3.8 > contentBottom) {
+        startContentPage();
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(9.5);
+        doc.setTextColor(...PRIMARY_INK);
+        doc.text('Información adicional de la marca (continuación)', margin, y);
+        y += 6;
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(8);
+        doc.setTextColor(...SLATE_700);
+      }
+      doc.text(noteLine, margin, y);
+      y += 3.8;
+    });
   }
 
-  const brandMetaParts = [
-    activeBrandName,
-    brandConfig?.websiteUrl?.replace(/^https?:\/\//i, ''),
-    brandConfig?.instagramHandle,
-    brandConfig?.contactEmail,
-    brandConfig?.officeAddress,
-  ].filter((part): part is string => Boolean(part && part.trim()));
+  // 6. Corporate Branded Footer (never includes owner PII or commissions)
+  // Render it after all content so every additional page receives the same
+  // footer and the total page count is always accurate.
+  const totalPages = doc.getNumberOfPages();
+  for (let pageNumber = 1; pageNumber <= totalPages; pageNumber++) {
+    doc.setPage(pageNumber);
+    doc.setDrawColor(...BORDER);
+    doc.line(margin, footerTop, pageWidth - margin, footerTop);
 
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(7.5);
-  doc.setTextColor(...SLATE_500);
-  doc.text(
-    asciiSafe(
-      `${brandMetaParts.join(' · ')} · Código ${property.codigo}`
-    ).slice(0, 115),
-    margin,
-    footerY + 7.2
-  );
+    let footerY = footerTop + 4.5;
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.4);
+    doc.setTextColor(...PRIMARY_INK);
+    footerContactLines.forEach((line) => {
+      doc.text(line, margin, footerY);
+      footerY += footerContactLineHeight;
+    });
 
-  if (brandConfig?.footerNote) {
-    doc.setFontSize(7);
+    if (footerMetaLines.length > 0) {
+      footerY += 2;
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(7.2);
+      doc.setTextColor(...SLATE_500);
+      footerMetaLines.forEach((line) => {
+        doc.text(line, margin, footerY);
+        footerY += footerMetaLineHeight;
+      });
+    }
+
+    if (includeNoteInFooter && footerNoteLines.length > 0) {
+      footerY += 2;
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(6.8);
+      doc.setTextColor(...SLATE_500);
+      footerNoteLines.forEach((line) => {
+        doc.text(line, margin, footerY);
+        footerY += footerNoteLineHeight;
+      });
+    }
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.2);
+    doc.setTextColor(...SLATE_500);
     doc.text(
-      asciiSafe(brandConfig.footerNote).slice(0, 118),
-      margin,
-      footerY + 11.4
+      `Página ${pageNumber} de ${totalPages}`,
+      pageWidth - margin,
+      footerTop + 4.5,
+      { align: 'right' }
     );
   }
 

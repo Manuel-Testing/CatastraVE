@@ -60,7 +60,7 @@ export const propertiesRouter = Router();
 // Public catalog endpoint (supports optional ?oficina=<slug> + server-side filters & pagination)
 propertiesRouter.get(
   '/',
-  asyncHandler((req, res) => {
+  asyncHandler(async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     const tenantQuery =
       typeof req.query.oficina === 'string'
@@ -164,24 +164,21 @@ propertiesRouter.post(
     const isBroker = user.role === 'broker';
     const autoApproved = isBroker || brand.autoApproveAdvisors;
 
-    const fichaOk = Boolean(body.fichaCatastralOk);
-    const solvenciaOk = Boolean(body.solvenciaMunicipalOk);
-    const registroOk = Boolean(body.registroPublicoOk);
+    const fichaOk = body.fichaCatastralOk === true;
+    const solvenciaOk = body.solvenciaMunicipalOk === true;
+    const registroOk = body.registroPublicoOk === true;
 
     const dbUser = findUserById(user.sub);
-    const asesorNombre =
-      sanitizeText(body.asesorNombre, 60) || dbUser?.name || user.name;
-    const asesorTelefono =
-      sanitizeText(body.asesorTelefono, 20).replace(/\D/g, '') ||
-      dbUser?.phone ||
-      '584142880140';
+    const asesorNombre = isBroker
+      ? sanitizeText(body.asesorNombre, 60) || dbUser?.name || user.name
+      : dbUser?.name || user.name;
+    const asesorTelefono = isBroker
+      ? sanitizeText(body.asesorTelefono, 20).replace(/\D/g, '') ||
+        dbUser?.phone ||
+        '584142880140'
+      : dbUser?.phone || '584142880140';
 
     const codigo = generateUniquePropertyCode(ciudad, user.tenantId);
-    const todayFormatted = new Intl.DateTimeFormat('es-VE', {
-      day: '2-digit',
-      month: 'short',
-      year: 'numeric',
-    }).format(new Date());
 
     const exclusividadRaw = sanitizeText(
       body.captacionControl?.exclusividad,
@@ -257,27 +254,28 @@ propertiesRouter.post(
       metrosCuadrados,
       imagenUrl: storedImgUrl,
       galeriaUrls: finalGallery,
-      documentosVerificados: isBroker
-        ? fichaOk && solvenciaOk && registroOk
-        : false,
+      documentosVerificados: false,
       servicios: {
-        plantaElectrica: Boolean(body.servicios?.plantaElectrica),
-        pozoAgua: Boolean(body.servicios?.pozoAgua),
-        fibraOptica: Boolean(body.servicios?.fibraOptica),
-        vigilancia247: Boolean(body.servicios?.vigilancia247),
+        plantaElectrica: body.servicios?.plantaElectrica === true,
+        pozoAgua: body.servicios?.pozoAgua === true,
+        fibraOptica: body.servicios?.fibraOptica === true,
+        vigilancia247: body.servicios?.vigilancia247 === true,
       },
       estadoLegal: {
         fichaCatastral: fichaOk
-          ? `Vigente y Verificada (Municipio ${ciudad})`
-          : 'En actualización catastral',
+          ? `Declarada vigente (Municipio ${ciudad}) — pendiente de verificación Broker`
+          : 'Pendiente de verificación Broker',
         solvenciaMunicipal: solvenciaOk
-          ? 'Al día — Derecho de Frente y Aseo Urbano'
-          : 'Solvencia en trámite',
+          ? 'Declarada al día — pendiente de verificación Broker'
+          : 'Pendiente de verificación Broker',
         registroPublico: registroOk
-          ? 'Título protocolizado libre de gravámenes'
-          : 'En revisión registral',
-        condominioSolvente: true,
-        fechaAuditoria: isBroker ? todayFormatted : 'Pendiente auditoría Broker',
+          ? 'Declarado protocolizado — pendiente de verificación Broker'
+          : 'Pendiente de verificación Broker',
+        fichaCatastralVerificada: false,
+        solvenciaMunicipalVerificada: false,
+        registroPublicoVerificado: false,
+        condominioSolvente: false,
+        fechaAuditoria: 'Pendiente auditoría Broker',
       },
       descripcion,
       asesorNombre,
@@ -295,16 +293,14 @@ propertiesRouter.post(
         canales: buildDefaultChannels(requestedCanales, isBroker),
       },
       auditoriaBroker: {
-        estadoAuditoria: isBroker ? 'aprobada' : 'sin_auditar',
-        observaciones: isBroker
-          ? 'Captación registrada y aprobada por Dirección Broker.'
-          : '',
-        auditadoPor: isBroker ? user.name : '',
-        fechaUltimaAuditoria: isBroker ? todayFormatted : '',
+        estadoAuditoria: 'sin_auditar',
+        observaciones: '',
+        auditadoPor: '',
+        fechaUltimaAuditoria: '',
       },
     };
 
-    addProperty(property);
+    await addProperty(property);
     res.status(201).json({
       property,
       publicProperties: getPublicProperties(user.tenantId),
@@ -407,48 +403,80 @@ propertiesRouter.patch(
     }
     if (body.servicios && typeof body.servicios === 'object') {
       patch.servicios = {
-        plantaElectrica: Boolean(body.servicios.plantaElectrica),
-        pozoAgua: Boolean(body.servicios.pozoAgua),
-        fibraOptica: Boolean(body.servicios.fibraOptica),
-        vigilancia247: Boolean(body.servicios.vigilancia247),
+        plantaElectrica: body.servicios.plantaElectrica === true,
+        pozoAgua: body.servicios.pozoAgua === true,
+        fibraOptica: body.servicios.fibraOptica === true,
+        vigilancia247: body.servicios.vigilancia247 === true,
       };
     }
-    if (typeof body.asesorNombre === 'string') {
+    if (user.role === 'broker' && typeof body.asesorNombre === 'string') {
       const cleanAsesor = sanitizeText(body.asesorNombre, 60);
       if (cleanAsesor) patch.asesorNombre = cleanAsesor;
     }
-    if (typeof body.asesorTelefono === 'string') {
+    if (user.role === 'broker' && typeof body.asesorTelefono === 'string') {
       const cleanTel = sanitizeText(body.asesorTelefono, 20).replace(/\D/g, '');
       if (cleanTel) patch.asesorTelefono = cleanTel;
     }
 
-    // Legal checklist status descriptions (never self-grants Broker verification seal for Asesor)
+    // Legal checklist status descriptions. An Advisor may declare evidence,
+    // but only a Broker can produce a verified legal statement or seal.
     if (
       body.fichaCatastralOk !== undefined ||
       body.solvenciaMunicipalOk !== undefined ||
       body.registroPublicoOk !== undefined
     ) {
       const targetCity = patch.ciudad || existing.ciudad;
+      const fichaDeclarada = body.fichaCatastralOk === true;
+      const solvenciaDeclarada = body.solvenciaMunicipalOk === true;
+      const registroDeclarado = body.registroPublicoOk === true;
+      const canApplyVerified =
+        user.role === 'broker' &&
+        existing.documentosVerificados &&
+        (existing.recaudosPrivados?.length ?? 0) > 0;
       patch.estadoLegal = {
         ...existing.estadoLegal,
         fichaCatastral:
           body.fichaCatastralOk !== undefined
-            ? body.fichaCatastralOk
-              ? `Vigente y Verificada (Municipio ${targetCity})`
-              : 'En actualización catastral'
+            ? fichaDeclarada
+              ? canApplyVerified
+                ? `Vigente y verificada (Municipio ${targetCity})`
+                : 'Declarada vigente — pendiente de verificación Broker'
+              : 'Pendiente de verificación Broker'
             : existing.estadoLegal.fichaCatastral,
         solvenciaMunicipal:
           body.solvenciaMunicipalOk !== undefined
-            ? body.solvenciaMunicipalOk
-              ? 'Al día — Derecho de Frente y Aseo Urbano'
-              : 'Solvencia en trámite'
+            ? solvenciaDeclarada
+              ? canApplyVerified
+                ? 'Al día — Derecho de Frente y Aseo Urbano'
+                : 'Declarada al día — pendiente de verificación Broker'
+              : 'Pendiente de verificación Broker'
             : existing.estadoLegal.solvenciaMunicipal,
         registroPublico:
           body.registroPublicoOk !== undefined
-            ? body.registroPublicoOk
-              ? 'Título protocolizado libre de gravámenes'
-              : 'En revisión registral'
+            ? registroDeclarado
+              ? canApplyVerified
+                ? 'Título protocolizado libre de gravámenes'
+                : 'Declarado protocolizado — pendiente de verificación Broker'
+              : 'Pendiente de verificación Broker'
             : existing.estadoLegal.registroPublico,
+        fichaCatastralVerificada:
+          canApplyVerified && body.fichaCatastralOk !== undefined
+            ? fichaDeclarada
+            : existing.estadoLegal.fichaCatastralVerificada === true,
+        solvenciaMunicipalVerificada:
+          canApplyVerified && body.solvenciaMunicipalOk !== undefined
+            ? solvenciaDeclarada
+            : existing.estadoLegal.solvenciaMunicipalVerificada === true,
+        registroPublicoVerificado:
+          canApplyVerified && body.registroPublicoOk !== undefined
+            ? registroDeclarado
+            : existing.estadoLegal.registroPublicoVerificado === true,
+        condominioSolvente:
+          user.role === 'broker' && typeof body.condominioSolvente === 'boolean'
+            ? body.condominioSolvente &&
+              existing.documentosVerificados &&
+              (existing.recaudosPrivados?.length ?? 0) > 0
+            : existing.estadoLegal.condominioSolvente,
       };
     }
 
@@ -548,7 +576,7 @@ propertiesRouter.patch(
       }
     }
 
-    const updated = updateProperty(id, patch);
+    const updated = await updateProperty(id, patch);
     if (updated && (patch.galeriaUrls || patch.imagenUrl)) {
       const allRemainingUrls = getAllProperties(user.tenantId).flatMap((p) => [
         p.imagenUrl,
@@ -570,7 +598,7 @@ propertiesRouter.patch(
 propertiesRouter.patch(
   '/:id/channels',
   requireAuth,
-  asyncHandler((req: AuthenticatedRequest, res) => {
+  asyncHandler(async (req: AuthenticatedRequest, res) => {
     const user = req.authUser!;
     const id = req.params.id;
     const existing = findPropertyById(id);
@@ -669,7 +697,7 @@ propertiesRouter.patch(
         ? rawCom
         : prevCaptacion.porcentajeComision;
 
-    const updated = updateProperty(id, {
+    const updated = await updateProperty(id, {
       captacionControl: {
         ...prevCaptacion,
         exclusividad,
@@ -696,7 +724,7 @@ propertiesRouter.post(
   '/:id/audit',
   requireAuth,
   requireBroker,
-  asyncHandler((req: AuthenticatedRequest, res) => {
+  asyncHandler(async (req: AuthenticatedRequest, res) => {
     const user = req.authUser!;
     const id = req.params.id;
     const existing = findPropertyById(id);
@@ -717,11 +745,17 @@ propertiesRouter.post(
       'aprobada',
       'observaciones',
     ];
-    const estadoAuditoria: EstadoAuditoria = validAuditStates.includes(
-      body.estadoAuditoria
-    )
-      ? body.estadoAuditoria
-      : 'aprobada';
+    if (
+      typeof body.estadoAuditoria !== 'string' ||
+      !validAuditStates.includes(body.estadoAuditoria as EstadoAuditoria)
+    ) {
+      res.status(400).json({
+        error: 'Selecciona un estado de auditoría válido.',
+      });
+      return;
+    }
+    const estadoAuditoria: EstadoAuditoria =
+      body.estadoAuditoria as EstadoAuditoria;
     const observaciones = sanitizeText(body.observaciones, 600);
     const verifiedChannels = Array.isArray(body.verifiedChannels)
       ? (body.verifiedChannels as CanalId[]).filter((c) =>
@@ -745,13 +779,35 @@ propertiesRouter.post(
     };
 
     if (typeof body.documentosVerificados === 'boolean') {
-      patch.documentosVerificados = body.documentosVerificados;
-      if (body.documentosVerificados) {
-        patch.estadoLegal = {
-          ...existing.estadoLegal,
-          fechaAuditoria: todayFormatted,
-        };
+      if (
+        body.documentosVerificados &&
+        (estadoAuditoria !== 'aprobada' ||
+          (existing.recaudosPrivados?.length ?? 0) === 0)
+      ) {
+        res.status(400).json({
+          error:
+            'Para otorgar Documentos Verificados se requiere una auditoría aprobada y al menos un documento en la bóveda privada.',
+        });
+        return;
       }
+      patch.documentosVerificados = body.documentosVerificados;
+      patch.estadoLegal = body.documentosVerificados
+        ? {
+            ...existing.estadoLegal,
+            fichaCatastral: `Revisada por el Broker (Municipio ${existing.ciudad})`,
+            solvenciaMunicipal: 'Revisada por el Broker',
+            registroPublico: 'Revisado por el Broker',
+            fichaCatastralVerificada: true,
+            solvenciaMunicipalVerificada: true,
+            registroPublicoVerificado: true,
+            fechaAuditoria: todayFormatted,
+          }
+        : {
+            ...existing.estadoLegal,
+            fichaCatastralVerificada: false,
+            solvenciaMunicipalVerificada: false,
+            registroPublicoVerificado: false,
+          };
     }
 
     if (
@@ -781,7 +837,7 @@ propertiesRouter.post(
       }
     }
 
-    const updated = updateProperty(id, patch);
+    const updated = await updateProperty(id, patch);
     res.json({
       property: updated,
       publicProperties: getPublicProperties(user.tenantId),
@@ -854,7 +910,7 @@ propertiesRouter.post(
       uploadedBy: user.name,
     };
 
-    const updated = updateProperty(id, {
+    const updated = await updateProperty(id, {
       recaudosPrivados: [newDoc, ...currentDocs],
     });
 
@@ -918,7 +974,7 @@ propertiesRouter.get(
 propertiesRouter.delete(
   '/:id/vault/:docId',
   requireAuth,
-  asyncHandler((req: AuthenticatedRequest, res) => {
+  asyncHandler(async (req: AuthenticatedRequest, res) => {
     const user = req.authUser!;
     const { id, docId } = req.params;
     const existing = findPropertyById(id);
@@ -946,7 +1002,7 @@ propertiesRouter.delete(
     }
 
     deleteVaultFile(target.storageKey);
-    const updated = updateProperty(id, {
+    const updated = await updateProperty(id, {
       recaudosPrivados: currentDocs.filter((d) => d.id !== docId),
     });
 
@@ -961,7 +1017,7 @@ propertiesRouter.delete(
 propertiesRouter.delete(
   '/:id',
   requireAuth,
-  asyncHandler((req: AuthenticatedRequest, res) => {
+  asyncHandler(async (req: AuthenticatedRequest, res) => {
     const user = req.authUser!;
     const id = req.params.id;
     const existing = findPropertyById(id);
@@ -983,7 +1039,7 @@ propertiesRouter.delete(
       return;
     }
 
-    const removed = deleteProperty(id);
+    const removed = await deleteProperty(id);
     if (removed) {
       const remainingUrls = getAllProperties(user.tenantId).flatMap((p) => [
         p.imagenUrl,

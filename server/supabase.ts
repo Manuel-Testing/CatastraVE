@@ -14,80 +14,24 @@ import type {
   UserRole,
 } from '../src/types/property';
 import type { StoredUser, TenantRecord } from './storage/types';
+import {
+  getSupabaseConfigDiagnostic as readSupabaseConfigDiagnostic,
+  isLikelyAnonSupabaseKey,
+  isSupabaseConfigured,
+  normalizeSupabaseUrl,
+  readSupabaseEnv,
+  stripWrappingQuotes,
+} from './supabaseEnv';
 
-export const SUPABASE_MEDIA_BUCKET =
-  process.env.SUPABASE_STORAGE_BUCKET?.trim() || 'property-media';
-export const SUPABASE_VAULT_BUCKET =
-  process.env.SUPABASE_VAULT_BUCKET?.trim() || 'property-vault';
+export { isLikelyAnonSupabaseKey } from './supabaseEnv';
+
+const initialSupabaseEnv = readSupabaseEnv();
+export const SUPABASE_MEDIA_BUCKET = initialSupabaseEnv.storageBucket;
+export const SUPABASE_VAULT_BUCKET = initialSupabaseEnv.vaultBucket;
 
 let cachedClient: SupabaseClient | null | undefined;
 let cachedConfigKey = '';
 let bucketsEnsured = false;
-
-function stripWrappingQuotes(value: string | undefined): string {
-  let trimmed = (value ?? '').trim();
-  if (
-    (trimmed.startsWith('"') && trimmed.endsWith('"')) ||
-    (trimmed.startsWith("'") && trimmed.endsWith("'"))
-  ) {
-    trimmed = trimmed.slice(1, -1).trim();
-  }
-  return trimmed;
-}
-
-export function isLikelyAnonSupabaseKey(rawKey: string | undefined): boolean {
-  const key = stripWrappingQuotes(rawKey);
-  if (!key) return false;
-  if (key.startsWith('sb_publishable_')) return true;
-  const parts = key.split('.');
-  if (parts.length === 3) {
-    try {
-      const payload = JSON.parse(
-        Buffer.from(parts[1], 'base64url').toString('utf8')
-      ) as { role?: string };
-      return payload.role === 'anon';
-    } catch {
-      return false;
-    }
-  }
-  return false;
-}
-
-function normalizeSupabaseUrl(rawValue: string | undefined): string {
-  const cleaned = stripWrappingQuotes(rawValue);
-  if (!cleaned) return '';
-
-  const supaDomainMatch = cleaned.match(
-    /https?:\/\/([a-z0-9-]+\.supabase\.co)/i
-  );
-  if (supaDomainMatch) {
-    return `https://${supaDomainMatch[1].toLowerCase()}`;
-  }
-
-  if (/^[a-z0-9]{15,30}$/i.test(cleaned)) {
-    return `https://${cleaned.toLowerCase()}.supabase.co`;
-  }
-
-  const dashboardMatch = cleaned.match(
-    /https?:\/\/(?:app\.)?supabase\.com\/(?:dashboard\/)?project\/([a-z0-9]{15,30})(?:\/|$)/i
-  );
-  if (dashboardMatch) {
-    return `https://${dashboardMatch[1].toLowerCase()}.supabase.co`;
-  }
-
-  try {
-    const withProtocol = /^https?:\/\//i.test(cleaned)
-      ? cleaned
-      : `https://${cleaned}`;
-    const parsed = new URL(withProtocol);
-    if (parsed.hostname.endsWith('.supabase.co')) {
-      return parsed.origin;
-    }
-    return `${parsed.origin}${parsed.pathname.replace(/\/+$/, '')}`;
-  } catch {
-    return '';
-  }
-}
 
 export function getSupabaseConfigDiagnostic(): {
   hasRawUrl: boolean;
@@ -95,26 +39,17 @@ export function getSupabaseConfigDiagnostic(): {
   hasKey: boolean;
   isAnonKey: boolean;
 } {
-  const rawUrl = stripWrappingQuotes(process.env.SUPABASE_URL);
-  const normUrl = normalizeSupabaseUrl(process.env.SUPABASE_URL);
-  const key = stripWrappingQuotes(process.env.SUPABASE_SERVICE_ROLE_KEY);
-  return {
-    hasRawUrl: Boolean(rawUrl),
-    hasNormalizedUrl: Boolean(normUrl),
-    hasKey: Boolean(key),
-    isAnonKey: isLikelyAnonSupabaseKey(key),
-  };
+  return readSupabaseConfigDiagnostic();
 }
 
 export function isSupabaseEnabled(): boolean {
-  const url = normalizeSupabaseUrl(process.env.SUPABASE_URL);
-  const key = stripWrappingQuotes(process.env.SUPABASE_SERVICE_ROLE_KEY);
-  return Boolean(url && key);
+  return isSupabaseConfigured();
 }
 
 export function getSupabaseAdmin(): SupabaseClient | null {
-  const url = normalizeSupabaseUrl(process.env.SUPABASE_URL);
-  const key = stripWrappingQuotes(process.env.SUPABASE_SERVICE_ROLE_KEY);
+  const env = readSupabaseEnv();
+  const url = normalizeSupabaseUrl(env.url);
+  const key = stripWrappingQuotes(env.serviceRoleKey);
   if (!url || !key) {
     cachedClient = null;
     cachedConfigKey = '';
@@ -465,28 +400,22 @@ export async function fetchAllFromSupabase(
 
 export async function syncSupabaseTenantUpsert(
   tenant: TenantRecord
-): Promise<{ ok: boolean; error?: string }> {
+): Promise<void> {
   const client = getSupabaseAdmin();
-  if (!client) return { ok: false, error: 'Cliente Supabase no inicializado' };
+  if (!client) throw new Error('Cliente Supabase no inicializado');
   const { error } = await client
     .from('tenants')
     .upsert(mapTenantToRow(tenant), { onConflict: 'id' });
-  if (error) {
-    console.warn('[Supabase] Error guardando tenant:', error.message);
-    return { ok: false, error: error.message };
-  }
-  return { ok: true };
+  if (error) throw new Error(`Supabase tenants upsert: ${error.message}`);
 }
 
 export async function syncSupabaseUserUpsert(user: StoredUser): Promise<void> {
   const client = getSupabaseAdmin();
-  if (!client) return;
+  if (!client) throw new Error('Cliente Supabase no inicializado');
   const { error } = await client
     .from('users')
     .upsert(mapUserToRow(user), { onConflict: 'id' });
-  if (error) {
-    console.error('[Supabase] Error guardando usuario:', error.message);
-  }
+  if (error) throw new Error(`Supabase users upsert: ${error.message}`);
 }
 
 export async function syncSupabasePropertyUpsert(
@@ -494,13 +423,11 @@ export async function syncSupabasePropertyUpsert(
   fallbackTenantId: string
 ): Promise<void> {
   const client = getSupabaseAdmin();
-  if (!client) return;
+  if (!client) throw new Error('Cliente Supabase no inicializado');
   const { error } = await client
     .from('properties')
     .upsert(mapPropertyToRow(prop, fallbackTenantId), { onConflict: 'id' });
-  if (error) {
-    console.error('[Supabase] Error guardando propiedad:', error.message);
-  }
+  if (error) throw new Error(`Supabase properties upsert: ${error.message}`);
 }
 
 export async function syncSupabasePropertiesBulkUpsert(
@@ -515,25 +442,52 @@ export async function syncSupabasePropertiesBulkUpsert(
       props.map((p) => mapPropertyToRow(p, fallbackTenantId)),
       { onConflict: 'id' }
     );
-  if (error) {
-    console.error('[Supabase] Error guardando lote de propiedades:', error.message);
-  }
+  if (error) throw new Error(`Supabase properties bulk upsert: ${error.message}`);
 }
 
 export async function syncSupabasePropertyDelete(id: string): Promise<void> {
   const client = getSupabaseAdmin();
-  if (!client) return;
+  if (!client) throw new Error('Cliente Supabase no inicializado');
   const { error } = await client.from('properties').delete().eq('id', id);
-  if (error) {
-    console.error('[Supabase] Error eliminando propiedad:', error.message);
-  }
+  if (error) throw new Error(`Supabase property delete: ${error.message}`);
 }
 
 export async function syncSupabasePropertiesDeleteIds(ids: string[]): Promise<void> {
   const client = getSupabaseAdmin();
   if (!client || ids.length === 0) return;
   const { error } = await client.from('properties').delete().in('id', ids);
-  if (error) {
-    console.error('[Supabase] Error eliminando propiedades demo:', error.message);
+  if (error) throw new Error(`Supabase properties delete: ${error.message}`);
+}
+
+export async function syncAllToSupabase(state: {
+  tenants: TenantRecord[];
+  users: StoredUser[];
+  properties: Property[];
+  pendingSupabaseDeletes?: string[];
+}): Promise<void> {
+  const client = getSupabaseAdmin();
+  if (!client) throw new Error('Cliente Supabase no inicializado');
+
+  for (const tenant of state.tenants) {
+    await syncSupabaseTenantUpsert(tenant);
+  }
+  for (const user of state.users) {
+    await syncSupabaseUserUpsert(user);
+  }
+
+  const propertiesByTenant = new Map<string, Property[]>();
+  for (const property of state.properties) {
+    const tenantId = property.tenantId || 'tenant-default';
+    const bucket = propertiesByTenant.get(tenantId) ?? [];
+    bucket.push(property);
+    propertiesByTenant.set(tenantId, bucket);
+  }
+  for (const [tenantId, properties] of propertiesByTenant) {
+    await syncSupabasePropertiesBulkUpsert(properties, tenantId);
+  }
+
+  const pendingDeletes = [...new Set(state.pendingSupabaseDeletes ?? [])];
+  if (pendingDeletes.length > 0) {
+    await syncSupabasePropertiesDeleteIds(pendingDeletes);
   }
 }

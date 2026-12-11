@@ -4,7 +4,7 @@ import {
   verifySessionToken,
   type SessionPayload,
 } from '../security';
-import { findUserById } from '../store';
+import { findTenantById, findUserById } from '../store';
 
 export interface AuthenticatedRequest extends Request {
   authUser?: SessionPayload;
@@ -70,6 +70,29 @@ export function requireAuth(
   if (!dbUser.active) {
     res.status(403).json({
       error: 'Esta cuenta se encuentra desactivada por el Broker.',
+    });
+    return;
+  }
+
+  const tenant = findTenantById(dbUser.tenantId || '');
+  if (!tenant?.active) {
+    res.status(403).json({
+      error: 'Esta oficina se encuentra inactiva o ya no está disponible.',
+    });
+    return;
+  }
+
+  const passwordChangeAllowed = new Set([
+    '/api/auth/me',
+    '/api/auth/change-password',
+  ]);
+  if (
+    dbUser.mustChangePassword &&
+    !passwordChangeAllowed.has(req.originalUrl.split('?')[0])
+  ) {
+    res.status(403).json({
+      error: 'Debes actualizar tu contraseña temporal antes de continuar.',
+      code: 'PASSWORD_CHANGE_REQUIRED',
     });
     return;
   }

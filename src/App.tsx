@@ -109,9 +109,9 @@ export default function App() {
   const [brandConfig, setBrandConfig] = useState<BrandConfig>({
     brandName: 'CatastraVE',
     tagline:
-      'Propiedades verificadas en Venezuela, con servicios y documentación al día.',
+      'Propiedades organizadas en Venezuela, con información revisada por la agencia.',
     heroDescription:
-      'Filtra inmuebles verificados en toda Venezuela por ciudad, tipo de propiedad, planta eléctrica, pozo de agua, fibra óptica y solvencias auditadas antes de agendar tu visita.',
+      'Filtra inmuebles por ciudad, tipo, precio y servicios declarados. Cada inmueble con sello Documentos Verificados fue revisado previamente por el Broker.',
     autoApproveAdvisors: false,
     commercialMode: 'marca_blanca',
     contactWhatsapp: '584142880140',
@@ -220,7 +220,7 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    document.title = `${brandConfig.brandName} — Propiedades Verificadas en Venezuela`;
+    document.title = `${brandConfig.brandName} — Catálogo inmobiliario`;
   }, [brandConfig.brandName]);
 
   useEffect(() => {
@@ -235,6 +235,11 @@ export default function App() {
       filters.maxPrecio.trim() !== '' ? Number(filters.maxPrecio) : null;
 
     return properties.filter((prop) => {
+      // Defense in depth: the API already projects only published listings.
+      if ((prop.estadoPublicacion ?? 'publicada') !== 'publicada') {
+        return false;
+      }
+
       if (query) {
         const haystack =
           `${prop.titulo} ${prop.urbanizacion} ${prop.ciudad} ${prop.codigo} ${prop.tipoInmueble}`.toLowerCase();
@@ -544,7 +549,7 @@ export default function App() {
                     </h3>
                     <p className="text-sm text-slate-600">
                       Ajusta la ciudad, el rango de precio en USD o desmarca
-                      alguno de los servicios garantizados para ver más
+                      alguno de los servicios declarados para ver más
                       opciones disponibles.
                     </p>
                   </div>
@@ -647,6 +652,7 @@ export default function App() {
                   <AdvisorPanel
                     authToken={authToken}
                     authUser={authUser}
+                    autoApproveAdvisors={brandConfig.autoApproveAdvisors}
                     onPublished={handlePublished}
                     onGoToCatalog={() => setActiveTab('catalogo')}
                     onGoToAdmin={() => setActiveTab('admin')}

@@ -83,17 +83,22 @@ export interface DataRepository {
     brandName: string;
     commercialMode: CommercialMode;
   }>;
-  createTenantWithBroker(input: CreateTenantWithBrokerInput): {
+  createTenantWithBroker(
+    input: CreateTenantWithBrokerInput
+  ): Promise<{
     tenant: TenantRecord;
     broker: StoredUser;
-  };
+  }>;
   getBrandConfig(tenantId?: string): BrandConfig;
-  updateBrandConfig(tenantId: string, patch: Partial<BrandConfig>): BrandConfig;
+  updateBrandConfig(
+    tenantId: string,
+    patch: Partial<BrandConfig>
+  ): Promise<BrandConfig>;
   hasBrokerAccount(tenantId?: string): boolean;
   getUsers(tenantId: string): StoredUser[];
   findUserByEmail(email: string): StoredUser | null;
   findUserById(id: string): StoredUser | null;
-  createUser(input: CreateUserInput): StoredUser;
+  createUser(input: CreateUserInput): Promise<StoredUser>;
   updateUser(
     id: string,
     patch: Partial<
@@ -109,7 +114,7 @@ export interface DataRepository {
         | 'recoveryCodeExpiresAt'
       >
     >
-  ): StoredUser | null;
+  ): Promise<StoredUser | null>;
   getAllProperties(tenantId: string): Property[];
   getPublicProperties(tenantId?: string): Property[];
   queryPublicProperties(query: PublicCatalogQuery): {
@@ -120,13 +125,16 @@ export interface DataRepository {
   };
   findPropertyById(id: string): Property | null;
   generateUniquePropertyCode(ciudad: Ciudad, tenantId: string): string;
-  addProperty(prop: Property): Property;
-  updateProperty(id: string, patch: Partial<Property>): Property | null;
-  deleteProperty(id: string): Property | null;
-  loadDemoProperties(tenantId: string, broker?: StoredUser): Property[];
+  addProperty(prop: Property): Promise<Property>;
+  updateProperty(id: string, patch: Partial<Property>): Promise<Property | null>;
+  deleteProperty(id: string): Promise<Property | null>;
+  loadDemoProperties(
+    tenantId: string,
+    broker?: StoredUser
+  ): Promise<Property[]>;
   clearDemoProperties(
     tenantId: string,
     includeAll?: boolean
-  ): { remaining: Property[]; removedCount: number };
+  ): Promise<{ remaining: Property[]; removedCount: number }>;
   exportTenantSnapshot(tenantId: string): TenantMigrationSnapshot | null;
 }

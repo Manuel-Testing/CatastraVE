@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
+  Clock3,
   Droplets,
   Loader2,
   PlusCircle,
@@ -30,6 +31,7 @@ import { PropertyGalleryEditor } from './PropertyGalleryEditor';
 interface AdvisorPanelProps {
   authToken: string;
   authUser: AuthUser;
+  autoApproveAdvisors: boolean;
   onPublished: (property: Property, publicProperties: Property[]) => void;
   onGoToCatalog: () => void;
   onGoToAdmin: () => void;
@@ -39,6 +41,7 @@ interface AdvisorPanelProps {
 export function AdvisorPanel({
   authToken,
   authUser,
+  autoApproveAdvisors,
   onPublished,
   onGoToCatalog,
   onGoToAdmin,
@@ -68,15 +71,15 @@ export function AdvisorPanel({
   const [descripcion, setDescripcion] = useState('');
 
   const [servicios, setServicios] = useState<ServiciosGarantizados>({
-    plantaElectrica: true,
-    pozoAgua: true,
-    fibraOptica: true,
-    vigilancia247: true,
+    plantaElectrica: false,
+    pozoAgua: false,
+    fibraOptica: false,
+    vigilancia247: false,
   });
 
-  const [fichaCatastralOk, setFichaCatastralOk] = useState(true);
-  const [solvenciaMunicipalOk, setSolvenciaMunicipalOk] = useState(true);
-  const [registroPublicoOk, setRegistroPublicoOk] = useState(true);
+  const [fichaCatastralOk, setFichaCatastralOk] = useState(false);
+  const [solvenciaMunicipalOk, setSolvenciaMunicipalOk] = useState(false);
+  const [registroPublicoOk, setRegistroPublicoOk] = useState(false);
 
   const [exclusividad, setExclusividad] =
     useState<TipoExclusividad>('Exclusiva');
@@ -198,12 +201,12 @@ export function AdvisorPanel({
             </span>
           </div>
           <h1 className="font-display text-2xl sm:text-3xl font-bold text-navy-900">
-            Publicar propiedad verificada
+            Registrar propiedad
           </h1>
           <p className="text-sm text-slate-600 max-w-2xl">
             {authUser.role === 'broker'
-              ? 'Como Broker, tus propiedades se publican de inmediato en el catálogo con auditoría legal activada.'
-              : 'Registra tu captación con servicios garantizados y datos privados del propietario. El inmueble pasará a revisión del Broker para certificar su sello legal.'}
+              ? 'Como Broker, puedes publicar de inmediato si corresponde. El sello Documentos Verificados se concede únicamente tras tu revisión.'
+              : 'Registra tu captación con servicios declarados y datos privados del propietario. El inmueble pasará a revisión del Broker para verificar la información y decidir si corresponde el sello legal.'}
           </p>
         </div>
 
@@ -220,15 +223,23 @@ export function AdvisorPanel({
       {publishedProperty && (
         <div
           role="status"
-          className="p-4 sm:p-5 rounded-2xl bg-emerald-50 border border-emerald-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+          className={`p-4 sm:p-5 rounded-2xl border flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${
+            autoApproveAdvisors
+              ? 'bg-emerald-50 border-emerald-200'
+              : 'bg-amber-50 border-amber-200'
+          }`}
         >
           <div className="flex items-start gap-3">
-            <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
+            {autoApproveAdvisors ? (
+              <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
+            ) : (
+              <Clock3 className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+            )}
             <div>
               <p className="text-sm font-bold text-navy-900">
-                {publishedProperty.estadoPublicacion === 'publicada'
+                {autoApproveAdvisors
                   ? `Inmueble publicado en el catálogo (${publishedProperty.codigo})`
-                  : `Inmueble enviado a revisión del Broker (${publishedProperty.codigo})`}
+                  : `Inmueble pendiente de revisión del Broker (${publishedProperty.codigo})`}
               </p>
               <p className="text-xs sm:text-sm text-slate-700 mt-0.5">
                 {publishedProperty.titulo} · {publishedProperty.urbanizacion},{' '}
@@ -240,22 +251,20 @@ export function AdvisorPanel({
             <button
               type="button"
               onClick={() => onInspectProperty(publishedProperty)}
-              className="min-h-[40px] px-3.5 py-2 rounded-xl bg-white border border-emerald-300 text-xs font-semibold text-navy-900 hover:bg-emerald-100 transition-colors"
+              className={`min-h-[40px] px-3.5 py-2 rounded-xl bg-white text-xs font-semibold text-navy-900 transition-colors ${
+                autoApproveAdvisors
+                  ? 'border border-emerald-300 hover:bg-emerald-100'
+                  : 'border border-amber-300 hover:bg-amber-100'
+              }`}
             >
               Ver ficha
             </button>
             <button
               type="button"
-              onClick={
-                publishedProperty.estadoPublicacion === 'publicada'
-                  ? onGoToCatalog
-                  : onGoToAdmin
-              }
+              onClick={autoApproveAdvisors ? onGoToCatalog : onGoToAdmin}
               className="min-h-[40px] px-3.5 py-2 rounded-xl bg-navy-900 text-xs font-semibold text-white hover:bg-navy-800 transition-colors"
             >
-              {publishedProperty.estadoPublicacion === 'publicada'
-                ? 'Ver en catálogo'
-                : 'Ver en Panel Admin'}
+              {autoApproveAdvisors ? 'Ver en catálogo' : 'Ver en Panel Admin'}
             </button>
           </div>
         </div>
@@ -494,11 +503,16 @@ export function AdvisorPanel({
           </div>
         </div>
 
-        {/* Section 2: Servicios Garantizados */}
+        {/* Section 2: Servicios declarados */}
         <div className="space-y-3">
           <h2 className="font-display text-base font-bold text-navy-900 pb-2 border-b border-slate-100">
-            2. Servicios Garantizados
+            2. Servicios declarados
           </h2>
+          <p className="text-xs text-slate-500">
+            Todos los servicios comienzan como no verificados. Activa solo
+            los que estén confirmados durante la revisión documental o
+            presencial.
+          </p>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
             <label
               className={`flex items-center gap-3 p-3 min-h-[44px] rounded-xl border cursor-pointer transition-colors ${
@@ -610,6 +624,11 @@ export function AdvisorPanel({
             <h2 className="font-display text-base font-bold text-navy-900 pb-2 border-b border-slate-100">
               5. Documentación base y contacto WhatsApp (luego puedes adjuntar PDFs en la Bóveda Privada)
             </h2>
+
+            <p className="text-xs text-slate-500">
+              Los controles legales comienzan pendientes. No se presupone
+              vigencia ni protocolización hasta su verificación.
+            </p>
 
             <div className="space-y-2">
               <label className="flex items-center gap-2.5 text-xs sm:text-sm text-slate-700 cursor-pointer">

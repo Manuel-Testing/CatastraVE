@@ -1717,7 +1717,7 @@ export function AdminDashboard({
                   </span>
                 </div>
                 <p className="text-xs text-slate-600 leading-relaxed max-w-2xl">
-                  Carga 6 propiedades de muestra verificadas cuando estés
+                  Carga 6 propiedades de muestra claramente identificadas como demo cuando estés
                   presentando la plataforma a un prospecto, y vacíalas con un
                   clic al terminar sin tocar tus captaciones reales.
                 </p>

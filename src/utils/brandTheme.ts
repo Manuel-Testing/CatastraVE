@@ -97,12 +97,31 @@ export function getRelativeLuminance(hex: string): number {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
 
+export function getContrastRatio(
+  foregroundHex: string,
+  backgroundHex: string
+): number {
+  const foreground = getRelativeLuminance(foregroundHex);
+  const background = getRelativeLuminance(backgroundHex);
+  const lighter = Math.max(foreground, background);
+  const darker = Math.min(foreground, background);
+  return (lighter + 0.05) / (darker + 0.05);
+}
+
 export function getContrastTextColor(bgHex: string): string {
-  return getRelativeLuminance(bgHex) > 0.42 ? '#0F172A' : '#FFFFFF';
+  const dark = '#0F172A';
+  const light = '#FFFFFF';
+  return getContrastRatio(dark, bgHex) >= getContrastRatio(light, bgHex)
+    ? dark
+    : light;
 }
 
 export function getMutedContrastTextColor(bgHex: string): string {
-  return getRelativeLuminance(bgHex) > 0.42 ? '#334155' : '#CBD5E1';
+  const dark = '#1E293B';
+  const light = '#E2E8F0';
+  return getContrastRatio(dark, bgHex) >= getContrastRatio(light, bgHex)
+    ? dark
+    : light;
 }
 
 export function applyBrandThemeToRoot(brand?: Partial<BrandConfig>): void {

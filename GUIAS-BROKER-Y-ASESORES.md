@@ -6,12 +6,11 @@
 
 ## 1. ¿El complemento para asesores es una aplicación aparte?
 
-**Respuesta corta: No. Es el mismo sistema, dentro del mismo enlace de tu agencia.**
+**Respuesta corta: No. Es el mismo sistema web, dentro del mismo enlace de tu agencia.**
 
 - El asesor **no tiene que ir a la Play Store ni a la App Store** a descargar otra aplicación ni crear otra cuenta distinta.
-- Desde el navegador de su teléfono (Chrome en Android o Safari en iPhone), abre la página de tu agencia, toca **"Agregar a la pantalla de inicio"** y le queda un ícono con el logo de tu oficina, igual que WhatsApp o Instagram.
-- **¿Qué hace el complemento sin señal (Offline)?**
-  Cuando un asesor va a captar un apartamento en un sótano, estacionamiento o zona donde no hay cobertura de datos móviles, abre ese ícono, llena los datos del inmueble y toma o adjunta las fotos igual que siempre. En lugar de darle error y perder el trabajo, el teléfono lo guarda en una **"carpeta de espera"** y, apenas el asesor sale a la calle y recupera señal, lo envía automáticamente a la oficina.
+- Desde el navegador de su teléfono (Chrome en Android o Safari en iPhone) o desde una computadora, abre el enlace de tu agencia e inicia sesión.
+- **Es una aplicación web online:** necesita conexión para cargar y guardar datos. No incluye un modo de trabajo sin conexión, una carpeta de espera local ni una aplicación nativa instalable.
 
 ---
 
@@ -37,7 +36,7 @@ Usa esta comparación cotidiana cuando hables con él:
    - *Truco rápido:* Todos los días en la mañana, apenas entras al panel principal, tienes una barrita arriba que dice **"Tasa oficial de la agencia"** para actualizar el monto en 5 segundos sin buscar menús.
 
 ### Paso 2: Si vas a mostrarle el sistema a un cliente o colega (Modo Demo)
-- Cuando la oficina está nueva, arranca limpia (sin propiedades inventadas).
+- Cuando la oficina es nueva, arranca limpia (sin propiedades inventadas).
 - Si quieres enseñar cómo se ve llena durante una reunión, en **Control de Captaciones** pulsa **"Cargar datos de demostración"**. Aparecerán 6 inmuebles venezolanos de muestra.
 - Al terminar la reunión, pulsa **"Vaciar demo"** y tu vitrina vuelve a quedar limpia con tus propiedades reales intactas.
 
@@ -51,13 +50,12 @@ Usa esta comparación cotidiana cuando hables con él:
 ### Paso 4: Revisa los papeles antes de dar tu sello de confianza
 1. En **"Control de Captaciones"**, toca **"Auditar"** en la propiedad que subió tu asesor.
 2. Baja hasta la **Bóveda Privada de Recaudos**: allí puedes abrir y mirar en pantalla las fotos o PDFs de la ficha catastral, solvencia municipal, documento de propiedad o cédula que subió el asesor.
-3. Si todo está en regla, marca **"Otorgar sello Documentos Verificados"**, revisa los enlaces que pegó de Facebook Marketplace y pulsa **"Guardar dictamen"**. Si falta algo, escríbele una observación y devuélvesela pendiente.
+3. Revisa también la información general, los servicios declarados y los enlaces que pegó de Facebook Marketplace.
+4. Si todo está en regla, marca **"Otorgar sello Documentos Verificados"** y pulsa **"Guardar dictamen"**. Si falta algo, escribe una observación y deja la captación pendiente.
 
-### Paso 5: Pídele cuentas a tu asistente inteligente (**Solvens IA**)
-En la pestaña **"Solvens IA"**, puedes escribirle en español normal como si le hablaras a una secretaria gerencial, por ejemplo:
-- *"¿Qué propiedades todavía no han publicado en Facebook Marketplace?"*
-- *"¿Qué captaciones tienen observaciones pendientes esta semana?"*
-Y te responde al momento usando solo los datos reales de tu oficina.
+### Paso 5: Revisa el estado de la cartera
+- En **"Control de Captaciones"**, usa los filtros para ver propiedades **sin auditoría**, **con observaciones**, **pendientes de revisión** o **sin enlace de Facebook Marketplace**.
+- Cada ficha muestra su estado y el historial operativo disponible en el panel. La revisión y las decisiones se registran manualmente para que el equipo tenga trazabilidad.
 
 ---
 
@@ -72,13 +70,13 @@ Y te responde al momento usando solo los datos reales de tu oficina.
 2. Elige si es **Venta o Alquiler**, el tipo (**Apartamento, Casa, Local Comercial, Oficina, Terreno, Galpón**, etc.) y la ciudad (si no está en la lista, elige **"Otra ciudad..."** y escríbela).
 3. Sube **hasta 12 fotos** juntas desde la galería de tu teléfono (el sistema las comprime solas para que no pesen ni gasten megas). La primera foto será la portada.
 4. Marca los servicios reales que confirmaste en la visita (**Planta eléctrica 100%, Pozo de agua, Fibra óptica, Vigilancia 24/7**).
-5. Si te cuesta redactar el texto bonito, pulsa **"Redactar con Solvens IA"** y te escribe la descripción comercial lista en segundos.
+5. Escribe una descripción comercial clara con la distribución, las ventajas y los datos que verificaste.
 6. En la parte privada final anota el **nombre y teléfono del propietario** y el **% de comisión**: eso **solo lo ven tú y tu Broker**, nunca sale al público.
 
 ### Paso 3: Sube los papeles a la Bóveda Privada y difunde en 1 clic
 - Si el precio cambia porque el propietario rebajó el inmueble, no borres nada: entra a tu panel y pulsa **"Editar"**, cambia el precio o las fotos y guarda.
 - En **"Canales y FB Marketplace"**:
-  - Sube las fotos o PDFs de la ficha catastral/solvencias a la **Bóveda Privada** para que tu Broker apruebe el sello verificado.
+  - Sube las fotos o PDFs de la ficha catastral/solvencias a la **Bóveda Privada** para que tu Broker revise el expediente y apruebe el sello verificado.
   - Pulsa **"Copiar para FB Marketplace"** y te copia el texto ordenado y sin datos privados listo para pegar en Facebook o grupos de WhatsApp.
   - Pulsa **"Ficha PDF"**:
     - Con **"Incluir mi WhatsApp" marcado** -> para enviársela directo a tu cliente comprador.
@@ -94,11 +92,14 @@ Y te responde al momento usando solo los datos reales de tu oficina.
 **2. "¿Tengo que pagar por cada asesor que meta en mi oficina?"**
 **No.** Dentro de tu agencia Marca Blanca puedes registrar a todos los asesores de tu equipo sin costo adicional por usuario.
 
-**3. "¿Tengo que instalar algo complicado en la computadora?"**
-**No.** Funciona directo en cualquier navegador de computadora, tablet o teléfono (Android o iPhone), y cuando activemos el complemento móvil sin señal se guarda como un ícono en la pantalla del teléfono sin pasar por tiendas de aplicaciones.
+**3. "¿Tengo que instalar algo complicado en la computadora o el teléfono?"**
+**No.** Funciona directamente en cualquier navegador moderno de computadora, tablet o teléfono (Android o iPhone). Es una web online: se usa con el enlace de la agencia y no requiere instalación desde una tienda de aplicaciones.
 
 **4. "¿Y si se va la luz o el internet mientras un asesor capta una casa?"**
-Con el complemento sin conexión (Offline) activo, el asesor no pierde las fotos ni lo que escribió: queda guardado en su propio teléfono y se sube apenas vuelva a tener datos o Wi-Fi.
+Debe esperar a recuperar la conexión y volver a intentar la carga. La versión actual no guarda cambios ni fotos en una cola local para enviarlos más tarde. Para evitar pérdidas durante una visita, el asesor puede tomar nota de los datos y subirlos cuando tenga conexión.
 
 **5. "¿Mis datos quedan atrapados si algún día quiero respaldar mi cartera?"**
 **No.** Desde el panel del Broker tienes el botón **"Exportar respaldo JSON"** que descarga en segundos toda tu cartera y directorio en un archivo tuyo, sin contraseñas expuestas.
+
+**6. "¿La plataforma valida por mí la autenticidad legal de los documentos?"**
+**No.** La plataforma organiza el expediente y permite registrar el dictamen del Broker. La revisión y validación de fichas catastrales, solvencias, propiedad y demás documentos son responsabilidad de la agencia y de sus profesionales.

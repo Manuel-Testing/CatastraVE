@@ -836,7 +836,7 @@ export function AuthGate({
         <div className="pt-4 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
           <span className="inline-flex items-center gap-1.5">
             <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
-            Sesión cifrada en memoria
+            Token de sesión solo en memoria
           </span>
           <button
             type="button"

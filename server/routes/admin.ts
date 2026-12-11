@@ -25,6 +25,7 @@ import {
   clearDemoProperties,
   createUser,
   exportTenantSnapshot,
+  findTenantByDomain,
   findUserByEmail,
   findUserById,
   getAllProperties,
@@ -44,7 +45,7 @@ export const adminRouter = Router();
 adminRouter.get(
   '/overview',
   requireAuth,
-  asyncHandler((req: AuthenticatedRequest, res) => {
+  asyncHandler(async (req: AuthenticatedRequest, res) => {
     const user = req.authUser!;
     const tenant = resolveTenant(user.tenantId);
     const allProps = getAllProperties(tenant.id);
@@ -76,7 +77,7 @@ adminRouter.post(
   '/advisors',
   requireAuth,
   requireBroker,
-  asyncHandler((req: AuthenticatedRequest, res) => {
+  asyncHandler(async (req: AuthenticatedRequest, res) => {
     const caller = req.authUser!;
     const name = sanitizeText(req.body?.name, 80);
     const email = sanitizeText(req.body?.email, 120).toLowerCase();
@@ -105,7 +106,7 @@ adminRouter.post(
     }
 
     const city: Ciudad = cityRaw || 'Caracas';
-    const created = createUser({
+    const created = await createUser({
       tenantId: caller.tenantId,
       name,
       email,
@@ -127,7 +128,7 @@ adminRouter.patch(
   '/advisors/:id',
   requireAuth,
   requireBroker,
-  asyncHandler((req: AuthenticatedRequest, res) => {
+  asyncHandler(async (req: AuthenticatedRequest, res) => {
     const caller = req.authUser!;
     const id = req.params.id;
     const target = findUserById(id);
@@ -170,7 +171,7 @@ adminRouter.patch(
       patch.tokenVersion = (target.tokenVersion ?? 1) + 1;
     }
 
-    const updated = updateUser(id, patch);
+    const updated = await updateUser(id, patch);
     res.json({
       advisor: updated ? toPublicUser(updated) : null,
     });
@@ -182,7 +183,7 @@ adminRouter.post(
   '/advisors/:id/recovery-code',
   requireAuth,
   requireBroker,
-  asyncHandler((req: AuthenticatedRequest, res) => {
+  asyncHandler(async (req: AuthenticatedRequest, res) => {
     const caller = req.authUser!;
     const id = req.params.id;
     const target = findUserById(id);
@@ -199,10 +200,10 @@ adminRouter.post(
       return;
     }
 
-    const recoveryCode = crypto.randomBytes(4).toString('hex').toUpperCase();
+    const recoveryCode = crypto.randomBytes(8).toString('hex').toUpperCase();
     const expiresAt = Date.now() + 30 * 60 * 1000;
 
-    const updated = updateUser(id, {
+    const updated = await updateUser(id, {
       recoveryCodeHash: hashPassword(recoveryCode),
       recoveryCodeExpiresAt: expiresAt,
     });
@@ -323,6 +324,13 @@ adminRouter.put(
           });
           return;
         }
+        const domainOwner = findTenantByDomain(cleanDom);
+        if (domainOwner && domainOwner.id !== caller.tenantId) {
+          res.status(409).json({
+            error: 'Ese dominio ya está asignado a otra agencia.',
+          });
+          return;
+        }
         patch.customDomain = cleanDom;
       }
     }
@@ -343,7 +351,7 @@ adminRouter.put(
       patch.exchangeRateLabel = cleanLabel || 'Referencial Bs/USD';
     }
 
-    const updated = updateBrandConfig(patch, caller.tenantId);
+    const updated = await updateBrandConfig(patch, caller.tenantId);
     res.json({ brandConfig: updated });
   })
 );
@@ -353,13 +361,13 @@ adminRouter.post(
   '/demo-data',
   requireAuth,
   requireBroker,
-  asyncHandler((req: AuthenticatedRequest, res) => {
+  asyncHandler(async (req: AuthenticatedRequest, res) => {
     const caller = req.authUser!;
     const action = req.body?.action;
     const actor = findUserById(caller.sub);
 
     if (action === 'load') {
-      const updatedProps = loadDemoProperties(caller.tenantId, actor);
+      const updatedProps = await loadDemoProperties(caller.tenantId, actor);
       res.json({
         properties: updatedProps,
         publicProperties: getPublicProperties(caller.tenantId),
@@ -372,7 +380,7 @@ adminRouter.post(
     if (action === 'clear' || action === 'clear_all') {
       const includeAll = action === 'clear_all';
       const beforeProps = getAllProperties(caller.tenantId);
-      const { remaining, removedCount } = clearDemoProperties(
+      const { remaining, removedCount } = await clearDemoProperties(
         caller.tenantId,
         includeAll
       );
@@ -418,7 +426,7 @@ adminRouter.get(
   '/export-snapshot',
   requireAuth,
   requireBroker,
-  asyncHandler((req: AuthenticatedRequest, res) => {
+  asyncHandler(async (req: AuthenticatedRequest, res) => {
     const caller = req.authUser!;
     const snapshot = exportTenantSnapshot(caller.tenantId);
     if (!snapshot) {

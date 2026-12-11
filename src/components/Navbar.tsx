@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Building2,
   LayoutDashboard,
@@ -27,6 +27,10 @@ export function Navbar({
   onLogout,
 }: NavbarProps) {
   const [logoFailed, setLogoFailed] = useState(false);
+
+  useEffect(() => {
+    setLogoFailed(false);
+  }, [brandConfig.logoUrl]);
 
   const handleScrollToSection = (sectionId: string) => {
     if (activeTab !== 'catalogo') {

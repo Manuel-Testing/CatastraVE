@@ -83,6 +83,9 @@ export interface EstadoLegal {
   fichaCatastral: string;
   solvenciaMunicipal: string;
   registroPublico: string;
+  fichaCatastralVerificada?: boolean;
+  solvenciaMunicipalVerificada?: boolean;
+  registroPublicoVerificado?: boolean;
   condominioSolvente: boolean;
   fechaAuditoria: string;
 }

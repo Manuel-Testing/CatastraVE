@@ -83,9 +83,9 @@ export function CaptacionControlModal({
 
   // Broker Audit Fields
   const [estadoAuditoria, setEstadoAuditoria] =
-    useState<EstadoAuditoria>('aprobada');
+    useState<EstadoAuditoria>('sin_auditar');
   const [observaciones, setObservaciones] = useState('');
-  const [documentosVerificados, setDocumentosVerificados] = useState(true);
+  const [documentosVerificados, setDocumentosVerificados] = useState(false);
   const [estadoPublicacion, setEstadoPublicacion] =
     useState<EstadoPublicacion>('publicada');
   const [verifiedChannels, setVerifiedChannels] = useState<CanalId[]>([]);
@@ -121,7 +121,10 @@ export function CaptacionControlModal({
       property.auditoriaBroker?.estadoAuditoria ?? 'sin_auditar'
     );
     setObservaciones(property.auditoriaBroker?.observaciones ?? '');
-    setDocumentosVerificados(property.documentosVerificados);
+    setDocumentosVerificados(
+      property.documentosVerificados &&
+        (property.recaudosPrivados?.length ?? 0) > 0
+    );
     setEstadoPublicacion(property.estadoPublicacion ?? 'publicada');
     setVerifiedChannels(
       builtChannels.filter((c) => c.verificadoPorBroker).map((c) => c.canal)
@@ -774,14 +777,18 @@ export function CaptacionControlModal({
                     onChange={(e) =>
                       setDocumentosVerificados(e.target.checked)
                     }
-                    className="w-4 h-4 accent-emerald-600"
+                    disabled={
+                      (property.recaudosPrivados?.length ?? 0) === 0 ||
+                      estadoAuditoria !== 'aprobada'
+                    }
+                    className="w-4 h-4 accent-emerald-600 disabled:opacity-50 disabled:cursor-not-allowed"
                   />
                   <div>
                     <span className="text-sm font-bold text-navy-900">
                       Otorgar sello "Documentos Verificados"
                     </span>
                     <p className="text-xs text-slate-500">
-                      Certifica ficha catastral, solvencias y registro público.
+                      Registra que el Broker revisó los recaudos disponibles; no sustituye la validación jurídica de la agencia.
                     </p>
                     {(property.recaudosPrivados?.length ?? 0) === 0 ? (
                       <p className="text-[11px] text-amber-700 font-medium mt-1 flex items-center gap-1">

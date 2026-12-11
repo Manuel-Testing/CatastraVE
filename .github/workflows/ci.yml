@@ -1,0 +1,78 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Verificar y construir
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Obtener código
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Configurar Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+
+      - name: Instalar dependencias reproducibles
+        run: bun install --frozen-lockfile
+
+      - name: Typecheck estricto
+        run: bun run lint
+
+      - name: Tests unitarios e integración con cobertura
+        run: bun run test:coverage
+
+      - name: Build de producción
+        run: bun run build
+
+      - name: Auditoría de dependencias
+        run: bun audit
+
+      - name: Escaneo local de secretos
+        run: bun run security:secrets
+
+      - name: Escaneo de secretos en historial Git
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Instalar Chromium para Playwright
+        run: bunx playwright install --with-deps chromium
+
+      - name: Smoke E2E
+        run: bun run test:e2e:run
+
+      - name: Subir cobertura
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage
+          path: coverage
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Subir reporte Playwright
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: playwright-report
+          if-no-files-found: ignore
+          retention-days: 7

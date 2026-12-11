@@ -105,13 +105,13 @@ export function PropertyEditModal({
     );
     setServicios(property.servicios);
     setFichaCatastralOk(
-      !/actualizaci[oó]n|pendiente/i.test(property.estadoLegal.fichaCatastral)
+      property.estadoLegal.fichaCatastralVerificada === true
     );
     setSolvenciaMunicipalOk(
-      !/tr[aá]mite|pendiente/i.test(property.estadoLegal.solvenciaMunicipal)
+      property.estadoLegal.solvenciaMunicipalVerificada === true
     );
     setRegistroPublicoOk(
-      !/revisi[oó]n|pendiente/i.test(property.estadoLegal.registroPublico)
+      property.estadoLegal.registroPublicoVerificado === true
     );
     setExclusividad(property.captacionControl?.exclusividad ?? 'Exclusiva');
     setPorcentajeComision(
@@ -457,12 +457,12 @@ export function PropertyEditModal({
           {/* Services */}
           <div className="space-y-2 pt-2 border-t border-slate-100">
             <h3 className="font-display text-sm font-bold text-navy-900">
-              Servicios Garantizados
+              Servicios declarados
             </h3>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
               {(
                 [
-                  ['plantaElectrica', 'Planta Eléctrica 100%', Zap],
+                  ['plantaElectrica', 'Planta eléctrica', Zap],
                   ['pozoAgua', 'Pozo / Tanque', Droplets],
                   ['fibraOptica', 'Fibra Óptica', Wifi],
                   ['vigilancia247', 'Vigilancia 24/7', ShieldCheck],

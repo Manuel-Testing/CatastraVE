@@ -309,10 +309,10 @@ export function PropertyDetailModal({
                 </p>
               </div>
 
-              {/* Servicios Garantizados Status */}
+              {/* Servicios declarados y estado de verificación */}
               <div className="space-y-3">
                 <h3 className="font-display text-base font-bold text-navy-900">
-                  Servicios Garantizados
+                  Servicios declarados
                 </h3>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-sm">
                   <div
@@ -330,7 +330,7 @@ export function PropertyDetailModal({
                       }`}
                     />
                     <span className="font-medium">
-                      Planta Eléctrica 100%{' '}
+                      Planta eléctrica{' '}
                       {!property.servicios.plantaElectrica && '(No aplica)'}
                     </span>
                   </div>

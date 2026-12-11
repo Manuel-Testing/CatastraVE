@@ -1,10 +1,10 @@
 import crypto from 'crypto';
 import type { NextFunction, Request, Response } from 'express';
 import { SESSION_TTL_MS } from './config';
+import { serverEnv } from './env';
 import type { UserRole } from '../src/types/property';
 
-const SESSION_SECRET =
-  process.env.SESSION_SECRET?.trim() || crypto.randomBytes(32).toString('hex');
+const SESSION_SECRET = serverEnv.sessionSecret;
 
 export interface SessionPayload {
   sub: string;
@@ -157,18 +157,24 @@ export function parseCookieHeader(
   return result;
 }
 
+function sessionCookieAttributes(): string {
+  return serverEnv.isProduction
+    ? 'HttpOnly; Secure; SameSite=None; Partitioned'
+    : 'HttpOnly; SameSite=Lax';
+}
+
 export function setSessionCookie(res: Response, token: string): void {
   const maxAgeSec = Math.floor(SESSION_TTL_MS / 1000);
   res.setHeader(
     'Set-Cookie',
-    `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}; Path=/; Max-Age=${maxAgeSec}; HttpOnly; Secure; SameSite=None; Partitioned`
+    `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}; Path=/; Max-Age=${maxAgeSec}; ${sessionCookieAttributes()}`
   );
 }
 
 export function clearSessionCookie(res: Response): void {
   res.setHeader(
     'Set-Cookie',
-    `${SESSION_COOKIE_NAME}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=None; Partitioned`
+    `${SESSION_COOKIE_NAME}=; Path=/; Max-Age=0; ${sessionCookieAttributes()}`
   );
 }
 
@@ -194,7 +200,7 @@ export function extractSessionToken(
 export function sanitizeText(value: unknown, maxLength = 200): string {
   if (typeof value !== 'string') return '';
   return value
-    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '')
+    .replace(/[\u0000-\u001F\u007F]/g, '')
     .trim()
     .slice(0, maxLength);
 }

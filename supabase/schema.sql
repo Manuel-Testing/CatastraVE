@@ -1,5 +1,5 @@
 -- ============================================================================
--- CatastraVE + Solvens IA — Esquema SQL completo para Supabase (PostgreSQL + Storage)
+-- CatastraVE — Esquema SQL completo para Supabase (PostgreSQL + Storage)
 -- Ejecuta este script completo en el SQL Editor de Supabase (New query -> Run).
 -- ============================================================================
 
@@ -43,6 +43,11 @@ alter table public.tenants add column if not exists office_address text not null
 alter table public.tenants add column if not exists footer_note text not null default '';
 alter table public.tenants add column if not exists exchange_rate numeric(12,2) not null default 46.50;
 alter table public.tenants add column if not exists exchange_rate_label text not null default 'Referencial Bs/USD';
+
+-- Empty domains are allowed and shared; a configured domain is exclusive.
+create unique index if not exists idx_tenants_custom_domain_unique
+  on public.tenants (lower(custom_domain))
+  where custom_domain <> '';
 
 -- 2. Usuarios (Broker Administrador y Asesores Inmobiliarios por Agencia)
 create table if not exists public.users (

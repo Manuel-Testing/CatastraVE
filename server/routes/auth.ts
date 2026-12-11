@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import type { Ciudad, CommercialMode } from '../../src/types/property';
+import { serverEnv } from '../env';
 import { asyncHandler, requireAuth, type AuthenticatedRequest } from '../middleware/auth';
 import {
   clearSessionCookie,
@@ -16,6 +17,7 @@ import {
   DEFAULT_TENANT_ID,
   createTenantWithBroker,
   createUser,
+  findTenantById,
   findTenantBySlug,
   findUserByEmail,
   findUserById,
@@ -36,8 +38,8 @@ const authLimiter = createRateLimiter(15 * 60 * 1000, 30);
 authRouter.post(
   '/claim-broker',
   authLimiter,
-  asyncHandler((req, res) => {
-    const envPasscode = process.env.BROKER_ADMIN_PASSCODE?.trim();
+  asyncHandler(async (req, res) => {
+    const envPasscode = serverEnv.brokerAdminPasscode;
     if (envPasscode) {
       res.status(409).json({
         error:
@@ -77,7 +79,7 @@ authRouter.post(
     }
 
     const city: Ciudad = cityRaw || 'Caracas';
-    const broker = createUser({
+    const broker = await createUser({
       tenantId: DEFAULT_TENANT_ID,
       name,
       email,
@@ -112,8 +114,16 @@ authRouter.post(
 authRouter.post(
   '/register-tenant',
   authLimiter,
-  asyncHandler((req, res) => {
-    const inviteSecret = process.env.TENANT_INVITE_CODE?.trim();
+  asyncHandler(async (req, res) => {
+    if (serverEnv.deploymentMode === 'dedicated') {
+      res.status(403).json({
+        error:
+          'El registro de agencias está deshabilitado en una instancia dedicada.',
+      });
+      return;
+    }
+
+    const inviteSecret = serverEnv.tenantInviteCode;
     if (!inviteSecret) {
       res.status(403).json({
         error:
@@ -185,7 +195,7 @@ authRouter.post(
 
     const city: Ciudad = cityRaw || 'Caracas';
 
-    const { tenant, broker } = createTenantWithBroker({
+    const { tenant, broker } = await createTenantWithBroker({
       slug,
       brandName,
       tagline: `${brandName} — Propiedades auditadas con servicios y catastro al día.`,
@@ -223,7 +233,7 @@ authRouter.post(
 authRouter.post(
   '/login',
   authLimiter,
-  asyncHandler((req, res) => {
+  asyncHandler(async (req, res) => {
     const email = sanitizeText(req.body?.email, 120).toLowerCase();
     const password =
       typeof req.body?.password === 'string' ? req.body.password : '';
@@ -235,25 +245,51 @@ authRouter.post(
       return;
     }
 
-    const envPasscode = process.env.BROKER_ADMIN_PASSCODE?.trim();
+    const envPasscode = serverEnv.brokerAdminPasscode;
     const existingUser = findUserByEmail(email);
 
-    // If BROKER_ADMIN_PASSCODE env secret is set, allow master Broker login for default/broker account
+    // The master passcode bootstraps only the primary tenant. It is never a
+    // cross-tenant superuser in a shared deployment.
     if (envPasscode && verifyMasterPasscode(password, envPasscode)) {
-      if (existingUser && existingUser.role === 'broker') {
-        const tenant = resolveTenant(existingUser.tenantId);
+      if (
+        existingUser &&
+        existingUser.role === 'broker' &&
+        existingUser.tenantId === DEFAULT_TENANT_ID
+      ) {
+        const tenant = findTenantById(DEFAULT_TENANT_ID);
+        if (!tenant?.active) {
+          res.status(403).json({ error: 'La oficina principal está inactiva.' });
+          return;
+        }
+        // Using the environment recovery credential always requires the Broker
+        // to replace it with a personal password before continuing.
+        let brokerUser = existingUser;
+        if (!existingUser.mustChangePassword) {
+          const updated = await updateUser(existingUser.id, {
+            mustChangePassword: true,
+            tokenVersion: (existingUser.tokenVersion ?? 1) + 1,
+          });
+          if (!updated) {
+            res.status(500).json({
+              error: 'No se pudo activar el cambio de contraseña del Broker.',
+            });
+            return;
+          }
+          brokerUser = updated;
+        }
+
         const token = signSessionToken({
-          sub: existingUser.id,
+          sub: brokerUser.id,
           tenantId: tenant.id,
-          email: existingUser.email,
-          name: existingUser.name,
+          email: brokerUser.email,
+          name: brokerUser.name,
           role: 'broker',
-          tv: existingUser.tokenVersion,
+          tv: brokerUser.tokenVersion ?? 1,
         });
         setSessionCookie(res, token);
         res.json({
           token,
-          user: toPublicUser(existingUser),
+          user: toPublicUser(brokerUser),
           tenant: { id: tenant.id, slug: tenant.slug },
           brandConfig: getBrandConfig(tenant.id),
           publicProperties: getPublicProperties(tenant.id),
@@ -262,7 +298,7 @@ authRouter.post(
       }
 
       if (!existingUser && !hasBrokerAccount(DEFAULT_TENANT_ID)) {
-        const created = createUser({
+        const created = await createUser({
           tenantId: DEFAULT_TENANT_ID,
           name: 'Broker Principal',
           email,
@@ -270,6 +306,9 @@ authRouter.post(
           phone: '584142880140',
           city: 'Caracas',
           passwordHash: hashPassword(password),
+          // The environment passcode is only a bootstrap/recovery credential.
+          // Force the Broker to replace it before using the rest of the panel.
+          mustChangePassword: true,
         });
         const tenant = resolveTenant(DEFAULT_TENANT_ID);
         const token = signSessionToken({
@@ -309,7 +348,13 @@ authRouter.post(
       return;
     }
 
-    const tenant = resolveTenant(existingUser.tenantId);
+    const tenant = findTenantById(existingUser.tenantId || '');
+    if (!tenant?.active) {
+      res.status(403).json({
+        error: 'Esta oficina se encuentra inactiva o ya no está disponible.',
+      });
+      return;
+    }
     const token = signSessionToken({
       sub: existingUser.id,
       tenantId: tenant.id,
@@ -333,7 +378,7 @@ authRouter.post(
 authRouter.get(
   '/me',
   requireAuth,
-  asyncHandler((req: AuthenticatedRequest, res) => {
+  asyncHandler(async (req: AuthenticatedRequest, res) => {
     const dbUser = findUserById(req.authUser!.sub)!;
     const tenant = resolveTenant(dbUser.tenantId);
     res.json({
@@ -347,7 +392,7 @@ authRouter.get(
 
 authRouter.post(
   '/logout',
-  asyncHandler((_req, res) => {
+  asyncHandler(async (_req, res) => {
     clearSessionCookie(res);
     res.json({ ok: true });
   })
@@ -358,7 +403,7 @@ authRouter.post(
   '/change-password',
   requireAuth,
   authLimiter,
-  asyncHandler((req: AuthenticatedRequest, res) => {
+  asyncHandler(async (req: AuthenticatedRequest, res) => {
     const dbUser = findUserById(req.authUser!.sub);
     if (!dbUser || !dbUser.active) {
       res.status(401).json({ error: 'Tu cuenta no está disponible.' });
@@ -377,10 +422,11 @@ authRouter.post(
       return;
     }
 
-    const envPasscode = process.env.BROKER_ADMIN_PASSCODE?.trim();
+    const envPasscode = serverEnv.brokerAdminPasscode;
     const currentValid =
       verifyPassword(currentPassword, dbUser.passwordHash) ||
       (dbUser.role === 'broker' &&
+        dbUser.tenantId === DEFAULT_TENANT_ID &&
         Boolean(envPasscode) &&
         verifyMasterPasscode(currentPassword, envPasscode!));
 
@@ -402,7 +448,7 @@ authRouter.post(
       return;
     }
 
-    const updated = updateUser(dbUser.id, {
+    const updated = await updateUser(dbUser.id, {
       passwordHash: hashPassword(newPassword),
       mustChangePassword: false,
       recoveryCodeHash: undefined,
@@ -415,7 +461,11 @@ authRouter.post(
       return;
     }
 
-    const tenant = resolveTenant(updated.tenantId);
+    const tenant = findTenantById(updated.tenantId || '');
+    if (!tenant?.active) {
+      res.status(403).json({ error: 'Esta oficina se encuentra inactiva.' });
+      return;
+    }
     const token = signSessionToken({
       sub: updated.id,
       tenantId: tenant.id,
@@ -438,7 +488,7 @@ authRouter.post(
 authRouter.post(
   '/reset-password-with-code',
   authLimiter,
-  asyncHandler((req, res) => {
+  asyncHandler(async (req, res) => {
     const email = sanitizeText(req.body?.email, 120).toLowerCase();
     const recoveryCode = sanitizeText(req.body?.recoveryCode, 32).toUpperCase();
     const newPassword =
@@ -476,7 +526,7 @@ authRouter.post(
       return;
     }
 
-    const updated = updateUser(existingUser.id, {
+    const updated = await updateUser(existingUser.id, {
       passwordHash: hashPassword(newPassword),
       mustChangePassword: false,
       recoveryCodeHash: undefined,
@@ -489,7 +539,11 @@ authRouter.post(
       return;
     }
 
-    const tenant = resolveTenant(updated.tenantId);
+    const tenant = findTenantById(updated.tenantId || '');
+    if (!tenant?.active) {
+      res.status(403).json({ error: 'Esta oficina se encuentra inactiva.' });
+      return;
+    }
     const token = signSessionToken({
       sub: updated.id,
       tenantId: tenant.id,

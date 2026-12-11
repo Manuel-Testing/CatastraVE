@@ -1,39 +1,65 @@
 {
-  "name": "react-example",
+  "name": "catastrave",
   "private": true,
-  "version": "0.0.0",
+  "version": "0.1.0",
+  "description": "Plataforma web online de gestión inmobiliaria marca blanca con catálogo propio, bóveda privada y auditoría manual del Broker.",
+  "license": "UNLICENSED",
   "type": "module",
   "scripts": {
     "dev": "tsx server.ts",
+    "dev:web": "vite",
     "build": "vite build",
     "start": "tsx server.ts",
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
-    "lint": "tsc --noEmit"
+    "lint": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:coverage": "vitest run --coverage",
+    "test:e2e": "bun run build && playwright test",
+    "test:e2e:run": "playwright test",
+    "security:secrets": "bun run scripts/scan-secrets.ts",
+    "render:client": "bun run scripts/create-client-blueprint.ts",
+    "backup:create": "bun run scripts/backup.ts",
+    "backup:restore": "bun run scripts/restore.ts",
+    "check": "bun run lint && bun run test && bun run build"
+  },
+  "packageManager": "bun@1.4.4",
+  "engines": {
+    "node": ">=24"
   },
   "dependencies": {
-    "@google/genai": "^3.6.1",
     "@supabase/supabase-js": "^2.119.2",
     "@tailwindcss/vite": "^4.3.3",
     "@vitejs/plugin-react": "^6.1.1",
+    "adm-zip": "^0.6.1",
+    "archiver": "^8.0.0",
     "dotenv": "^17.2.3",
     "express": "^4.21.2",
     "jspdf": "^4.2.1",
     "lucide-react": "^0.546.0",
-    "motion": "^12.23.24",
     "react": "^19.0.1",
     "react-dom": "^19.0.1",
     "tsx": "^4.21.0",
     "vite": "^8.3.0"
   },
   "devDependencies": {
+    "@playwright/test": "^1.65.2",
+    "@types/archiver": "^8.0.0",
+    "@types/express": "^4.17.21",
     "@types/node": "^22.14.0",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
+    "@types/supertest": "^7.2.1",
+    "@vitest/coverage-v8": "^5.1.2",
     "autoprefixer": "^10.4.21",
     "esbuild": "^0.25.0",
+    "supertest": "^7.3.2",
     "tailwindcss": "^4.3.3",
     "typescript": "^7.0.2",
-    "@types/express": "^4.17.21"
+    "vitest": "^5.1.2"
+  },
+  "overrides": {
+    "minimatch": "^11.0.1"
   }
 }

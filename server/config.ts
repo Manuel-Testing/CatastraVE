@@ -4,8 +4,9 @@ import type {
   TipoExclusividad,
   TipoInmueble,
 } from '../src/types/property';
+import { serverEnv } from './env';
 
-export const PORT = Number(process.env.PORT) || 3000;
+export const PORT = serverEnv.port;
 
 export const DATA_DIR = path.resolve(process.cwd(), '.data');
 export const STORE_PATH = path.join(DATA_DIR, 'store.json');
@@ -16,7 +17,6 @@ export const SESSION_TTL_MS = 12 * 60 * 60 * 1000; // 12 hours
 export const MAX_IMAGE_BYTES = 3.5 * 1024 * 1024; // 3.5 MB binary cap
 export const MAX_VAULT_BYTES = 5 * 1024 * 1024; // 5 MB cap for private legal docs
 export const MAX_PRICE_USD = 50_000_000;
-export const AI_TIMEOUT_MS = 25_000;
 
 export const VALID_OPERACIONES: Operacion[] = ['Venta', 'Alquiler'];
 

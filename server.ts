@@ -1,8 +1,8 @@
-import dotenv from 'dotenv';
 import express from 'express';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { PORT } from './server/config';
+import { serverEnv } from './server/env';
 import { serveMediaFile } from './server/media';
 import {
   apiNotFoundHandler,
@@ -23,15 +23,13 @@ import {
   resolveTenant,
 } from './server/store';
 
-dotenv.config();
-
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const app = express();
+export const app = express();
 
 app.disable('x-powered-by');
-app.set('trust proxy', 1);
+app.set('trust proxy', serverEnv.trustProxyHops);
 
 // Security headers & asset cache headers
 app.use((req, res, next) => {
@@ -41,6 +39,17 @@ app.use((req, res, next) => {
     'Permissions-Policy',
     'camera=(), microphone=(), geolocation=()'
   );
+  res.setHeader('X-Frame-Options', 'DENY');
+  if (serverEnv.isProduction) {
+    res.setHeader(
+      'Strict-Transport-Security',
+      'max-age=31536000; includeSubDomains'
+    );
+    res.setHeader(
+      'Content-Security-Policy',
+      "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; connect-src 'self' https: wss:"
+    );
+  }
 
   if (req.path.startsWith('/src/assets/images/')) {
     res.setHeader(
@@ -53,9 +62,25 @@ app.use((req, res, next) => {
 
 app.use(express.json({ limit: '15mb' }));
 
-// Health check & static uploaded media route
+// Liveness always reports that the process is running. Readiness exposes
+// whether durable persistence is currently healthy.
 app.get('/api/health', (_req, res) => {
-  res.json({ ok: true, storage: getStorageDiagnostic() });
+  const storage = getStorageDiagnostic();
+  res.json({
+    ok: true,
+    status: storage.degraded ? 'degraded' : 'ok',
+    storage,
+  });
+});
+
+app.get('/api/ready', (_req, res) => {
+  const storage = getStorageDiagnostic();
+  const ready = !storage.degraded;
+  res.status(ready ? 200 : 503).json({
+    ok: ready,
+    status: ready ? 'ready' : 'not_ready',
+    storage,
+  });
 });
 
 app.get('/api/media/:filename', serveMediaFile);
@@ -76,12 +101,10 @@ app.get(
         ? req.headers['x-forwarded-host']
         : req.headers.host;
     const tenant = resolveTenant(tenantQuery, hostHeader);
-    const envPasscodeConfigured = Boolean(
-      process.env.BROKER_ADMIN_PASSCODE?.trim()
-    );
-    const tenantCreationEnabled = Boolean(
-      process.env.TENANT_INVITE_CODE?.trim()
-    );
+    const envPasscodeConfigured = Boolean(serverEnv.brokerAdminPasscode);
+    const tenantCreationEnabled =
+      serverEnv.deploymentMode === 'shared' &&
+      Boolean(serverEnv.tenantInviteCode);
     res.json({
       tenant: {
         id: tenant.id,
@@ -109,10 +132,10 @@ app.use('/api', apiNotFoundHandler);
 // Global JSON error handler (catches malformed JSON, payload limit 413, async errors)
 app.use(globalErrorHandler);
 
-async function startServer() {
+export async function startServer() {
   await initStore();
 
-  if (process.env.NODE_ENV !== 'production') {
+  if (!serverEnv.isProduction) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },
@@ -158,4 +181,13 @@ async function startServer() {
   });
 }
 
-startServer();
+const isDirectExecution =
+  Boolean(process.argv[1]) &&
+  path.resolve(process.argv[1]) === path.resolve(__filename);
+
+if (isDirectExecution) {
+  startServer().catch((error) => {
+    console.error('[Startup] No se pudo iniciar CatastraVE:', error);
+    process.exitCode = 1;
+  });
+}

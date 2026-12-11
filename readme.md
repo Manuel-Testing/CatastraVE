@@ -1,147 +1,276 @@
-# CatastraVE + Solvens IA — Plataforma Inmobiliaria Marca Blanca Llave en Mano
+# CatastraVE — Gestión inmobiliaria web marca blanca
 
-**CatastraVE** es una plataforma inmobiliaria diseñada específicamente para resolver el principal cuello de botella del mercado venezolano: la desconfianza previa a la visita y el desorden operativo entre Facebook Marketplace, portales de franquicia y WhatsApp.
+CatastraVE es una aplicación web full-stack para agencias inmobiliarias en Venezuela. Permite operar un catálogo propio, gestionar equipos, revisar captaciones, conservar documentos privados y generar fichas PDF con la identidad de cada agencia.
 
-Su arquitectura está enfocada en una única oferta de alto valor: **Plan Marca Blanca Llave en Mano**, permitiendo entregar a cada inmobiliaria, franquicia o promotor su propio portal con logo, paleta de colores, textos, contacto corporativo, fichas PDF personalizadas y cartera aislada desde el primer día.
-
----
-
-## 1. Significado de la Marca
-
-- **CatastraVE** *(Catastro + Venezuela)*: Une el rigor del **catastro** (titularidad limpia, ficha catastral vigente, solvencias municipales y libertad de gravámenes) con infraestructura pensada para la realidad operativa de **Venezuela** (planta eléctrica 100%, pozo de agua, fibra óptica, vigilancia 24/7 y cálculo en Bs/USD).
-- **Solvens IA** *(del latín solvens: solvente, resolutivo)*: Copiloto inteligente integrado que redacta descripciones comerciales, responde objeciones reales por WhatsApp, genera kits 3-en-1 para redes sociales, pre-audita captaciones de 0 a 100 para el Broker y responde consultas gerenciales sobre toda la cartera.
+> **Alcance actual:** producto web **online**. No incluye IA generativa, modo offline/PWA ni aplicación nativa. La auditoría de una captación y el sello **Documentos Verificados** son decisiones manuales del Broker; la plataforma no sustituye la validación jurídica ni garantiza la veracidad de lo que el Broker registre.
 
 ---
 
-## 2. Estado Actual del Proyecto
+## 1. Estado funcional
 
-### Implementado y operativo hoy
-- **Vitrina Limpia por Defecto + Herramienta de Demostración para Clientes**:
-  - Cada entorno y cada nueva agencia inicia con **0 inmuebles de prueba** visibles para evitar mostrar datos ficticios en producción.
-  - Desde el **Panel Broker**, el administrador dispone de botones bajo demanda para **Cargar 6 inmuebles demo venezolanos** durante presentaciones comerciales a clientes y **Vaciar demo** al finalizar, sin afectar captaciones reales publicadas.
-- **Estudio Marca Blanca Llave en Mano (Web + PDF en vivo)**:
-  - Personalización completa desde el Panel Broker: carga de **logo** propio (PNG con transparencia, JPG, WebP o URL), **color primario y color de acento** (con 5 paletas ejecutivas listas y contraste automático WCAG AA), **nombre de agencia**, **titular**, **descripción hero**, **nota institucional del pie de página**, **WhatsApp comercial**, **correo corporativo**, **sitio web**, **Instagram** y **dirección / RIF**.
-  - Las **Fichas PDF compartibles** heredan automáticamente el logo, los colores corporativos, los canales de contacto y el pie de página de la agencia (protegiendo siempre los datos privados del propietario y comisiones).
-- **Catálogo Público Verificado**: Búsqueda por zona/código, filtros por ciudad (*todas las ciudades de Venezuela y registro libre*), operación (*Venta / Alquiler*), rango en USD y servicios garantizados.
-- **Calculadora Bs/USD**: Desglose interactivo de reserva/gastos legales dentro de cada ficha.
-- **Control Multiplataforma de Captaciones**: Seguimiento de enlaces, fecha de última renovación y conteo de consultas en **Facebook Marketplace**, **Portal de Franquicia**, **Instagram**, **MercadoLibre** y **Estados de WhatsApp**, más copiado rápido con formato listo para Facebook Marketplace.
-- **Solvens IA (Copiloto Operativo)**:
-  - Redactor de descripciones al publicar un inmueble.
-  - Respondedor de objeciones de WhatsApp basado estrictamente en servicios verificados y tasa Bs/USD.
-  - Evaluador + Kit Comercial 3-en-1 (argumento de precio/exclusividad, copy para Marketplace y guion de 20s).
-  - Pre-auditoría automática para el Broker (puntaje 0–100, hallazgos y dictamen sugerido).
-  - Consultor Gerencial de cartera en lenguaje natural.
-- **Autogestión de Contraseñas y Recuperación Segura**: Cambio obligatorio de la contraseña temporal en el primer ingreso del asesor, actualización voluntaria desde el panel y recuperación con código temporal de un solo uso (30 min) emitido por el Broker.
-- **Separación por Cliente (Multi-Oficina / Multi-Tenant)** y **Camino Preparado para Supabase**:
-  - Cada agencia opera con su propia marca, equipo y cartera aislados (`?oficina=slug-de-agencia`).
-  - Capa de repositorio desacoplada (`DataRepository`), esquema SQL completo para PostgreSQL/Supabase (`supabase/schema.sql` con índices y RLS) y botón **Exportar respaldo JSON** en el Panel Broker.
+### Catálogo público
 
----
+- Catálogo inicial vacío; las propiedades demo se cargan bajo demanda y se identifican con la insignia **Demo**.
+- Búsqueda por texto, operación, tipo, ciudad, precio y servicios declarados.
+- Filtros por servicios: planta eléctrica, pozo/tanque, fibra óptica y vigilancia 24/7.
+- Ficha con galería de hasta 12 imágenes, datos de la captación, calculadora Bs/USD y contacto de la agencia.
+- PDF A4 con logo, colores, datos de contacto y detalles del inmueble.
+- El catálogo público no expone datos del propietario, comisiones, observaciones internas ni documentos privados.
 
-## 3. Roadmap de Lanzamiento (Bloques A, B y C)
+### Broker y Asesores
 
-> **Estado actual de trabajo:** **Bloque A funcional completado (`A1`–`A5` + dominio `A6`), `B1` (bóveda privada) operativo y adaptador Supabase Paso 1 conectado en el código (`server/supabase.ts`, Storage público y bóveda privada).** Queda ejecutar el SQL en tu cuenta de Supabase (Paso 2), conectar hosting + llaves (Paso 3) y probar dominio propio (Paso 4), además de retomar cuando quieras el complemento **Offline-first para asesores** o avanzar con `B2`/`B3` del Bloque B.
+- Broker y Asesor comparten la misma base con permisos diferentes.
+- Creación, suspensión y reactivación de asesores.
+- Contraseña temporal con cambio obligatorio validado tanto en la interfaz como en el backend.
+- Recuperación mediante código temporal de un solo uso emitido por el Broker.
+- Captación por Asesor, con datos públicos y privados separados.
+- Flujo de publicación: `pendiente_revision` → `publicada` o `pausada`.
+- Auditoría manual del Broker, observaciones, reasignación y control de canales.
+- Bóveda privada con PDF, JPG, PNG y WebP de hasta 5 MB.
+- Export JSON de la cartera para migración o archivo lógico.
 
-### Bloque A — Indispensable antes de cobrar el primer cliente (Fase 1)
-- [x] ~~**A1. Galería multi-foto por inmueble (hasta 12 fotos)**~~: Carrusel interactivo en ficha pública, gestor de hasta 12 fotos con compresión múltiple, portada configurable y conteo en tarjetas.
-- [x] ~~**A2. Edición completa de inmuebles publicados**~~: Botón **Editar** y modal completo (`PropertyEditModal`) para actualizar precio USD, título, descripción, galería, servicios, ciudad/tipo y datos del propietario sin borrar la captación.
-- [x] ~~**A3. Catálogo abierto de ubicaciones y tipos de inmueble**~~: 18 ciudades de Venezuela + entrada libre (*"Otra ciudad..."*) y 10 tipos de inmueble incluyendo *Oficina, Local Comercial, Galpón Industrial, Terreno / Parcela, Anexo / Estudio y Edificio*.
-- [x] ~~**A4. Tasa Bs/USD editable por la agencia**~~: El Broker configura la tasa del día y etiqueta (p. ej. *Tasa BCV del día*) desde el Panel Admin y Estudio Marca Blanca, sincronizada en tiempo real con calculadora pública, fichas PDF y Solvens IA.
-- [x] ~~**A5. Sesión persistente segura (sin cierre al recargar `F5`)**~~: Cookie `HttpOnly; Secure; SameSite=None; Partitioned`, protección CSRF y restauración automática vía `/api/auth/me` para uso fluido en móviles.
-- [ ] **A6. Arquitectura Backend y Dominio Propio *(Paso 1 completado — listo para conectar cuenta Supabase + Hosting)***:
-  - [x] ~~Resolución automática por dominio propio (`customDomain`) o subdominio limpio sin mostrar `?oficina=...` + campo editable en Estudio Marca Blanca.~~
-  - [x] ~~Adaptador dual **PostgreSQL + Supabase Storage** (`server/supabase.ts`, `supabase/schema.sql` v3, buckets `property-media` público y `property-vault` privado con respaldo local automático).~~
-  - [ ] Ejecutar `supabase/schema.sql` en tu proyecto Supabase (Paso 2), conectar hosting gratuito con las llaves del cliente (Paso 3) y validar dominio propio en vivo (Paso 4).
+### Marca blanca
 
-### Bloque B — Retención y valor mensual ($49/mes)
-- [x] ~~**B1. Bóveda privada de recaudos (PDF / fotos)**~~: Subida privada de ficha catastral, solvencias, documento de propiedad y cédula/RIF con visor interno seguro y control de acceso exclusivo para asesor captador y Broker antes de otorgar el sello *Documentos Verificados*.
-- [ ] **B2. Alertas automáticas de renovación (ciclo 7 días) y vencimiento de exclusivas**: Indicadores visuales en captaciones de Facebook Marketplace y contratos próximos a vencer.
-- [ ] **B3. Marca de agua automática con logo de la agencia**: Protección opcional sobre fotografías públicas para evitar robo de captaciones.
-- [ ] **B4. Registro de leads e interés por inmueble**: Conteo de clics a WhatsApp, descargas de PDF y mini-formulario opcional de solicitud de visita.
-
-### Bloque C — Escala y diferenciadores avanzados
-- [ ] **C1. Red compartida opcional (MLS privado entre agencias aliadas)**: Publicación cruzada 50/50 entre clientes Marca Blanca que activen colaboración.
-- [ ] **C2. Calculadora de honorarios y puntas (Captador / Cerrador / Oficina)** al cerrar operaciones.
-- [ ] **C3. Generador visual 9:16 para Estados de WhatsApp / Instagram Stories** con foto, precio USD, servicios y branding de la agencia.
+- Logo, colores primarios y de acento, nombre, textos, WhatsApp, correo, sitio web, Instagram, dirección y nota institucional.
+- Dominio propio por agencia y resolución por subdominio.
+- Tema aplicado en la web y en el PDF.
+- Selector de texto con contraste automático según la luminancia del color de fondo.
 
 ---
 
-## 4. Modelo Comercial Único: Marca Blanca Llave en Mano
+## 2. Reglas de información y auditoría
 
-La plataforma se comercializa bajo un único esquema profesional llave en mano:
-
-| Plan | Público Objetivo | Inversión | Qué incluye y cómo se entrega |
-| :--- | :--- | :--- | :--- |
-| **Marca Blanca Llave en Mano** | Inmobiliarias, oficinas, franquicias regionales y brókeres con marca propia | **$290 USD inicio + $49/mes** | Portal con logo, paleta de colores propia, textos, datos de contacto, fichas PDF corporativas, Solvens IA comercial y gerencial, panel Broker + asesores ilimitados en su espacio y modo demostración bajo demanda. |
-
-**Reparto de Infraestructura — Modelo BYO ($0 costo fijo para ti):**
-No necesitas capital propio para pagar dominios, servidores ni bases de datos por adelantado; cada cliente opera sobre su propia cuenta:
-
-| Componente | Quién lo cubre / propietario | Costo inicial estimado | Rol dentro de la entrega |
-| :--- | :--- | :--- | :--- |
-| **Dominio propio (`.com`)** | **El cliente** (a nombre de la inmobiliaria) | ~$10–$12/año *(o **$0** usando subdominio gratuito del hosting)* | Permite entrar por `www.suinmobiliaria.com` sin `?oficina=`. Si la agencia ya tiene web, basta crear un subdominio gratis tipo `catalogo.suagencia.com`. |
-| **Supabase (Base de datos + Storage)** | **Cuenta del cliente** (plan gratuito inicial) | **$0/mes** *(Free Tier: 500 MB DB + 1 GB archivos)* | Guarda propiedades, usuarios, fotos y recaudos privados de forma permanente; si la agencia escala por encima del límite gratis, el cliente paga la ampliación en su propia cuenta. |
-| **Hosting del servidor** | **Cuenta del cliente** (plan gratuito o VPS propio) | **$0/mes** *(capa gratuita)* | Mantiene la aplicación y la IA disponibles 24/7. Al vivir los datos y fotos en Supabase, un reinicio del servidor gratuito nunca borra información. |
-| **Implementación y Licenciamiento** | **Tú (Proveedor Marca Blanca)** | **Cobras $290 inicio + $49/mes** | Cobras por el software listo para producir, la instalación en su entorno, configuración de marca y PDF, capacitación del equipo, actualizaciones y soporte mensual. |
-
-**Cobranza recomendada en Venezuela:**
-Los botones de contratación dentro de la plataforma redirigen al WhatsApp comercial configurado por la agencia o proveedor para validar pagos locales vía **Zelle, Pago Móvil o Binance Pay**.
+- Los servicios y documentos legales ingresan como **declarados/pendientes**, no como verificados.
+- El Asesor no puede otorgar el sello `Documentos Verificados` ni publicar documentos privados.
+- Para otorgar el sello se requiere:
+  1. una auditoría con estado `aprobada`;
+  2. al menos un documento en la bóveda privada;
+  3. una acción explícita del Broker.
+- El sello describe la revisión interna de los recaudos disponibles; no constituye una certificación jurídica ni una garantía de la agencia.
+- Las páginas demo declaran explícitamente que su documentación es simulada.
 
 ---
 
-## 5. Mapa Administrativo y Flujo Operativo
+## 3. Arquitectura
 
 ```text
-                    +-------------------------------------------+
-                    |        URL PÚBLICA POR AGENCIA            |
-                    |      https://tu-app/?oficina=<slug>       |
-                    +---------------------+---------------------+
-                                          |
-          +-------------------------------+-------------------------------+
-          v                                                               v
-+--------------------+                                        +-----------------------+
-|  CATÁLOGO PÚBLICO  |                                        |  ACCESO PROTEGIDO     |
-|  (Comprador / MLS) |                                        |  (AuthGate)           |
-+--------------------+                                        +-----------+-----------+
-| • Branding propio  |                                                    |
-| • Filtros técnicos |                     +------------------------------+--------------------+
-| • Calc. Bs/USD     |                     |                              |                    |
-| • Ficha PDF marca  |                     v                              v                    v
-|   (Sin PII dueño)  |         +-----------------------+      +-----------------------+  +------------+
-+--------------------+         |    ASESOR (asesor)    |      |    BROKER (broker)    |  | NUEVA      |
-                               +-----------------------+      +-----------------------+  | AGENCIA    |
-                                                                                         | Marca      |
-                                                                                         | Blanca     |
-                                                                                         +------------+
+React 19 + Vite + Tailwind CSS 4
+            │
+            ▼
+Express 4 + TypeScript
+  ├── autenticación propia (scrypt + HMAC)
+  ├── autorización Broker/Asesor
+  ├── aislamiento por tenantId
+  ├── catálogo y workflow
+  ├── bóveda y archivos
+  └── PDF y export
+            │
+            ├── JSON local durable (.data/store.json)
+            └── Supabase PostgreSQL + Storage (service_role)
 ```
 
-### Mapa detallado por rol
+### Componentes principales
 
-#### A. Visitante / Comprador / Colega MLS (Sin sesión)
-- Visualiza únicamente inmuebles en estado `publicada` pertenecientes a la agencia indicada en `?oficina=`.
-- Filtra por ciudad, operación, precio y servicios esenciales, simula montos en bolívares y descarga la **Ficha PDF corporativa** con el logo, colores y contacto de la agencia (sin exponer nombre/teléfono del propietario, comisiones ni observaciones internas).
+- `src/App.tsx`: bootstrap, sesión, catálogo, filtros y composición principal.
+- `src/components/AdminDashboard.tsx`: operación Broker, equipo, auditoría y branding.
+- `src/components/AdvisorPanel.tsx`: captura de propiedades.
+- `src/components/PropertyVaultSection.tsx`: documentos privados.
+- `server/store.ts`: estado, índices, persistencia y reconciliación.
+- `server/routes/`: autenticación, propiedades y administración.
+- `server/supabase.ts`: adaptador PostgreSQL/Storage.
+- `supabase/schema.sql`: esquema, índices, RLS y buckets.
 
-#### B. Asesor Inmobiliario (`role: asesor`)
-1. **Publicar Propiedad**: Carga datos del inmueble, foto optimizada, servicios, documentación base, exclusividad, comisión y datos confidenciales del propietario con ayuda de **Solvens IA**.
-2. **Control de Captaciones (`Panel Admin > Control de Captaciones`)**: Gestiona únicamente sus propias captaciones, enlaces por canal, renovaciones, consultas y descarga Ficha PDF (con su WhatsApp o en modo blanco MLS).
-3. **Solvens IA (`Panel Admin > Solvens IA`)**: Respondedor de objeciones por WhatsApp y Evaluador + Kit Comercial 3-en-1.
-
-#### C. Broker Administrador (`role: broker`)
-Tiene control total **estrictamente dentro de su agencia (`tenantId`)**:
-1. **Auditoría, Moderación y Herramienta Demo (`Control de Captaciones`)**:
-   - Carga o limpia propiedades de demostración (`isDemo`) en 1 clic durante presentaciones a clientes sin alterar captaciones reales.
-   - Ejecuta **Pre-auditar con Solvens IA** (0–100), aprueba o devuelve con observaciones, otorga el sello *Documentos Verificados* y reasigna captaciones.
-2. **Solvens IA Gerencial (`Panel Admin > Solvens IA`)**: Consultas en lenguaje natural sobre toda la cartera de la agencia.
-3. **Equipo de Asesores (`Panel Admin > Asesores Inmobiliarios`)**: Crea cuentas, emite códigos temporales de recuperación y suspende/reactiva accesos.
-4. **Estudio Marca Blanca y Migración (`Panel Admin > Estudio Marca Blanca`)**:
-   - Personaliza en vivo logo, color primario y acento, textos de portada, pie de página, WhatsApp, correo, sitio web, Instagram y dirección/RIF, reflejados de inmediato en la web y en las fichas PDF.
-   - Copia el enlace público de su agencia (`?oficina=<slug>`) y descarga el **Respaldo JSON portable** (sin contraseñas) para migrar a Supabase.
+La RLS de Supabase no es la barrera principal de autorización: el backend usa `service_role`, por lo que las comprobaciones de `tenantId`, propietario y rol en Express constituyen la frontera de seguridad real.
 
 ---
 
-## 6. Seguridad, Aislamiento y Camino a Supabase
+## 4. Persistencia y degradación segura
 
-- **Aislamiento Multi-Tenant en el servidor**: Todo usuario, propiedad, marca y consulta de IA está vinculado a su `tenantId` verificado en la sesión.
-- **Validación estricta de Marca Blanca**: Los colores hexadecimales (`#RRGGBB`), logotipos cargados (PNG/JPG/WebP sin SVG ni scripts) y URLs de contacto se validan y sanean en servidor y cliente.
-- **Privacidad de captaciones**: Los datos del propietario (`propietarioNombre`, `propietarioTelefono`), `porcentajeComision` y `auditoriaBroker` se eliminan automáticamente antes de responder al catálogo público, generar PDFs o redactar respuestas de WhatsApp con IA.
-- **Secretos protegidos**: Las llaves privadas (`GEMINI_API_KEY`, `BROKER_ADMIN_PASSCODE`, `SESSION_SECRET`) viven únicamente en el servidor mediante **Settings > Secrets**.
+CatastraVE admite dos modos:
+
+### JSON local
+
+- Estado principal en memoria.
+- Espejo durable en `.data/store.json`.
+- Archivos públicos en `.data/uploads` y documentos privados en `.data/vault`.
+- Escrituras atómicas mediante archivo temporal y `rename`.
+
+### Supabase
+
+- Filas en PostgreSQL y archivos en los buckets `property-media` y `property-vault`.
+- El estado local actúa como espejo y write-ahead log.
+- Antes de una escritura remota se conserva una copia local y un marcador `pendingSupabaseSync`.
+- Si Supabase falla, la API conserva el cambio local, marca readiness como degradada y programa reconciliación.
+- Al recuperar la conexión se reaplican los cambios pendientes y se vuelve a consultar el estado remoto.
+
+Endpoints operativos:
+
+- `GET /api/health`: liveness; el proceso continúa activo aunque el almacenamiento esté degradado.
+- `GET /api/ready`: readiness; devuelve `503` mientras la persistencia esté degradada.
+
+---
+
+## 5. Configuración
+
+Copia `.env.example` a `.env` y configura los valores. Las variables se cargan antes de que el servidor inicialice módulos de configuración.
+
+| Variable | Obligatoria | Uso |
+|---|---:|---|
+| `SESSION_SECRET` | Sí | Firma de sesiones; mínimo 32 caracteres. La aplicación falla al arrancar si falta. |
+| `BROKER_ADMIN_PASSCODE` | Sí en producción | Protege y permite el bootstrap del Broker principal. |
+| `DEPLOYMENT_MODE` | No | `dedicated` (default) o `shared`. |
+| `TENANT_INVITE_CODE` | Sí en `shared` | Autoriza alta de agencies; mínimo 12 caracteres. |
+| `PORT` | No | Puerto HTTP; default `3000`. |
+| `TRUST_PROXY_HOPS` | No | Número de proxies confiables; default `1` en producción. |
+| `SUPABASE_URL` | Para Supabase | URL del proyecto Supabase. |
+| `SUPABASE_SERVICE_ROLE_KEY` | Para Supabase | Llave exclusiva del servidor; nunca se expone al cliente. |
+| `SUPABASE_STORAGE_BUCKET` | No | Bucket público; default `property-media`. |
+| `SUPABASE_VAULT_BUCKET` | No | Bucket privado; default `property-vault`. |
+| `ALLOW_RESTORE` | Solo restore | Debe ser `true` junto con `--confirm` para restaurar en producción. |
+
+Generación recomendada del secreto:
+
+```bash
+openssl rand -hex 32
+```
+
+---
+
+## 6. Modelos operativos
+
+### Dedicado — baseline de producción
+
+Una agencia por instancia:
+
+- una aplicación;
+- un proyecto Supabase;
+- una llave `service_role` exclusiva;
+- buckets y dominio propios;
+- backup y restore de esa agencia.
+
+Este modelo es el recomendado para la oferta comercial porque minimiza el riesgo de datos cruzados y permite límites de capacidad claros.
+
+### Compartido — piloto explícito
+
+Varias agencias en una misma instancia:
+
+- requiere `DEPLOYMENT_MODE=shared`;
+- requiere `TENANT_INVITE_CODE` fuerte;
+- el aislamiento se mantiene en Express por `tenantId`;
+- una instancia tiene un único escritor de estado;
+- no se debe escalar horizontalmente sin rediseñar el repositorio y el control de concurrencia.
+
+La documentación completa está en `docs/ARQUITECTURA-OPERATIVA.md`.
+
+---
+
+## 7. Desarrollo local
+
+Requisitos:
+
+- Bun `1.4.4` o Node `24+`.
+- Variables de `.env` configuradas.
+
+```bash
+bun install
+bun run dev
+```
+
+La URL local es `http://localhost:3000`.
+
+Scripts principales:
+
+```bash
+bun run lint          # typecheck TypeScript strict
+bun run build         # build del frontend
+bun run test          # suite unitaria + integración
+bun run test:e2e      # Playwright
+bun run test:coverage # cobertura
+bun run render:client -- --slug <cliente> # genera Blueprint por agencia
+```
+
+---
+
+## 8. Build y despliegue
+
+El frontend se construye en `dist/`. En producción el servidor Express sirve esos archivos estáticos.
+
+El despliegue comercial usa **Render nativo con Bun**, sin Docker:
+
+```text
+Build command: bun install --frozen-lockfile && bun run build
+Start command: bun server.ts
+BUN_VERSION: 1.4.4
+```
+
+Variables mínimas del host:
+
+```text
+NODE_ENV=production
+SESSION_SECRET=<secreto de al menos 32 caracteres>
+BROKER_ADMIN_PASSCODE=<clave administrativa>
+DEPLOYMENT_MODE=dedicated
+TRUST_PROXY_HOPS=1
+SUPABASE_URL=<URL del proyecto>
+SUPABASE_SERVICE_ROLE_KEY=<llave service_role>
+```
+
+El repositorio incluye un Blueprint de Render, healthcheck, CI y un disco persistente en la ruta nativa `/opt/render/project/src/.data`. Cada agencia usa un Web Service y un disco con nombres únicos.
+
+La guía completa de alta, costos, onboarding, rollback y operación está en:
+
+- `docs/IMPLEMENTACION-POR-CLIENTE.md`
+- `docs/ARQUITECTURA-OPERATIVA.md`
+
+---
+
+## 9. Backups y restauración
+
+Los comandos de backup incluyen:
+
+- filas de tenants, usuarios y propiedades;
+- imágenes públicas;
+- documentos privados de la bóveda;
+- manifest con timestamp, origen, versión y hashes SHA-256.
+
+```bash
+bun run backup:create
+bun run backup:restore -- <archivo.zip> --confirm
+```
+
+En producción, `backup:restore` también exige `ALLOW_RESTORE=true`. El respaldo es una operación sensible: almacena hashes de contraseña y documentos privados; debe cifrarse, restringirse y probarse periódicamente.
+
+---
+
+## 10. CI y calidad
+
+La CI ejecuta:
+
+- instalación reproducible;
+- typecheck con TypeScript `strict`;
+- pruebas unitarias e integración;
+- build de producción;
+- auditoría de dependencias;
+- escaneo de secretos;
+- smoke E2E con Playwright/Chromium.
+
+No se incluyen secretos ni archivos `.env` en Git.
+
+---
+
+## 11. Limitaciones conocidas
+
+- Es una aplicación online: no existe cola offline ni cache de Escrituras.
+- No existe IA generativa ni preauditoría automática.
+- No hay auditoría inmutable/bitácora append-only.
+- No hay MFA ni recuperación por correo.
+- No hay provisioning automático de dominios, DNS o proyectos Supabase.
+- El modo actual de persistencia está diseñado para un solo escritor por instancia.
+- El backup operativo debe verificarse restaurando en un entorno aislado.
+- La Exactitud jurídica de una captura y de los documentos sigue bajo responsabilidad de la agencia.
+
+---
+
+## 12. Licencia y entrega
+
+El software se distribuye bajo licencia comercial privada (`UNLICENSED`). Los términos de servicio al cliente final se encuentran en `LICENCIA-Y-TERMINOS-MARCA-BLANCA.md`.
