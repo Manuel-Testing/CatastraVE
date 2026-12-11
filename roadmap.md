@@ -3,7 +3,7 @@
 **Revisión:** diciembre de 2026
 **Modelo objetivo:** infraestructura controlada por el Proveedor, con una instancia Render y un proyecto Supabase aislados por inmobiliaria.
 
-> Este roadmap describe el árbol de trabajo revisado, no una versión publicada ni una certificación de producción. Hay cambios sin confirmar en el repositorio. Antes de vender, verificar el commit y repetir las pruebas y despliegues en las cuentas reales.
+> Este roadmap describe el árbol de trabajo revisado, no una versión publicada ni una certificación de producción. Antes de vender, repetir las pruebas y despliegues en las cuentas reales.
 
 ## 1. Producto que existe hoy
 
@@ -95,7 +95,7 @@ Completar antes de prometer disponibilidad, recuperación o soporte de producci�
 
 - [ ] Añadir alertas accionables para indisponibilidad, `/api/ready` degradado, disco, errores y consumo de proveedores.
 - [ ] Definir límites de uso del piloto basados en medición de fotos, documentos, propiedades y tráfico; no usar límites inventados.
-- [ ] Implementar paginación real en consultas Supabase: la API acepta `page`/`limit`, pero el backend primero carga tablas completas a memoria con `select('*')`.
+- [x] Paginación real en consultas Supabase: `server/supabase.ts` usa bloques de 1.000 filas con `.range()` hasta completar todas las tablas.
 - [ ] Medir carga y memoria: la aplicación mantiene estado en memoria; acordar un volumen piloto prudente hasta validar rendimiento.
 
 **Puerta de salida P0:** no avanzar a producción comercial general hasta tener el despliegue piloto verificado, un procedimiento de backup/restauración real, contrato claro, costos aprobados y responsables de incidentes.
@@ -112,6 +112,7 @@ Completar antes de prometer disponibilidad, recuperación o soporte de producci�
 - [ ] Versionar migraciones de base de datos y validar compatibilidad con instancias de distintas versiones.
 - [ ] Revisar dependencias y código sin uso mediante análisis de referencias y pruebas; no borrar funciones solo por parecer antiguas.
 - [ ] Revisar que el comando `clean` de desarrollo funcione en Windows/Bun o cambiarlo por una alternativa portable.
+- [x] Runner canónico: Bun 1.4.4 (`package.json#packageManager`); no mezclar Bun y npm sobre el mismo `node_modules`.
 - [ ] Definir proceso de cambios y despliegues gradual, pausa de rollout y recuperación por instancia.
 
 ## 5. Prioridad P2 — mejoras de producto guiadas por clientes

@@ -136,7 +136,7 @@ No se deben enviar secretos, URLs privadas con credenciales ni detalles de prope
 - HS256 con `SESSION_SECRET` de al menos 32 caracteres.
 - TTL de 12 horas.
 - `tokenVersion` invalida sesiones al cambiar la contraseña.
-- Producción: `Secure; SameSite=None; Partitioned`.
+- Producción: `Secure; SameSite=Lax` (`server/security.ts`).
 - Desarrollo: `HttpOnly; SameSite=Lax`.
 
 ### Roles

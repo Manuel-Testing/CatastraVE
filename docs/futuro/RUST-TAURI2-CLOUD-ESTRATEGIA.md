@@ -1,3 +1,8 @@
+> **ESTADO: ESTRATEGIA FUTURA, NO IMPLEMENTADO.**
+> Describe una posible evolución hacia Tauri 2 / Capacitor 9 / PWA
+> con Supabase Auth directo. NO refleja el código actual:
+> Express propio, auth propio, React sin Zustand, Bun 1.4.4.
+
 De idea a app multiplataforma (React + Tauri 2 + Capacitor 9)
 La estrategia en una frase
 

@@ -116,6 +116,7 @@ Copia `.env.example` a `.env` y configura los valores. Las variables se cargan a
 
 | Variable | Obligatoria | Uso |
 |---|---:|---|
+| `NODE_ENV` | No | `development` (default), `test` o `production`. |
 | `SESSION_SECRET` | Sí | Firma de sesiones; mínimo 32 caracteres. La aplicación falla al arrancar si falta. |
 | `BROKER_ADMIN_PASSCODE` | Sí en producción | Protege y permite el bootstrap del Broker principal. |
 | `DEPLOYMENT_MODE` | No | `dedicated` (default) o `shared`. |
@@ -191,10 +192,9 @@ bun run test:coverage # cobertura
 bun run render:client -- --slug <cliente> # genera Blueprint por agencia
 ```
 
-El runner canónico del repositorio es Bun 1.4.4. Usa un único instalador
-para `node_modules`: con Bun, ejecuta `bun install` y `bun run typecheck`;
-con npm, ejecuta `npm install` y `npm run typecheck`. No mezcles Bun y npm
-sobre la misma instalación de `node_modules`.
+El runner canónico del repositorio es Bun 1.4.4, declarado en
+`package.json` como `packageManager`. Usa `bun install` y `bun run typecheck`.
+No mezcles Bun y npm sobre la misma instalación de `node_modules`.
 
 ---
 
