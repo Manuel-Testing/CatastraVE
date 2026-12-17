@@ -61,17 +61,6 @@ Ventajas:
 
 Costos de dominio, base de datos, almacenamiento, hosting y correo se cotizan por separado según el proveedor y el uso real. Los planes gratuitos pueden aplicar límites, suspensión por inactividad, suspensión por consumo o cambios de condiciones; no deben presentarse como servicio 24/7 garantizado.
 
-### Modo compartido
-
-Puede utilizarse como piloto, pero no es el baseline comercial:
-
-- requiere `DEPLOYMENT_MODE=shared`;
-- exige `TENANT_INVITE_CODE` de al menos 12 caracteres;
-- una instancia tiene un solo escritor de estado;
-- no se debe escalar horizontalmente sin un rediseño transaccional.
-
----
-
 ## 4. Modelo de costos — diciembre de 2026
 
 Los valores son referencias consultadas en las páginas oficiales y deben verificarse antes de cada cotización.
@@ -139,7 +128,10 @@ El software puede venderse como **piloto controlado** después de:
 - [ ] una alta completa ejecutada en un proyecto Supabase nuevo;
 - [ ] schema y buckets verificados;
 - [ ] deploy nativo de Render verificado;
-- [ ] backup creado y restaurado en un entorno aislado;
+- [ ] backup cifrado creado y restaurado en un entorno aislado;
+- [ ] copia externa manual del backup cifrado probada;
+- [ ] responsable, periodicidad, retención y alerta del backup externo definidos;
+- [ ] procedimiento de restauración del backup externo documentado;
 - [ ] costo actualizado aceptado por escrito;
 - [ ] PAT de GitHub expuesto revocado;
 - [ ] términos y privacidad revisados.
@@ -147,12 +139,16 @@ El software puede venderse como **piloto controlado** después de:
 Para prometer continuidad de producción se requiere además:
 
 - [ ] Supabase Pro cuando el cliente no acepte pausa por inactividad;
-- [ ] backup externo cifrado y probado;
+- [ ] proceso de backup externo cifrado, automático y probado;
 - [ ] monitoreo y alertas de `/api/ready`;
 - [ ] SLA de soporte, horarios y exclusiones definidos;
 - [ ] dominio, correo corporativo y responsables operativos confirmados;
 - [ ] evidencia de dos restores aislados;
+- [ ] registro de cada restore: fecha, responsable, proyecto aislado, registros, media, bóveda, hashes y resultado;
 - [ ] revisión legal del copy de “verificado”.
+
+No prometer RPO/RTO ni frecuencia automática de backup hasta que exista
+una copia externa operativa, restore drill recurrente y medición real.
 
 ---
 
@@ -218,10 +214,10 @@ No afirmar:
 
 - disponibilidad 24/7 si se usa Supabase Free;
 - que un rollback de Git actualiza todas las agencias de forma simultánea;
-- aislamiento físico si se usa el modo compartido;
 - certificación jurídica por el sello Documentos Verificados;
 - capacidad de una cantidad fija de propiedades sin medir foto, documento y uso;
 - SLA de soporte no definido en contrato;
+- backup externo automático, RPO/RTO o frecuencia de backup no contratada;
 - IA generativa, preauditoría automática u offline.
 
 ---

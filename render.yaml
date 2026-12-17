@@ -2,7 +2,7 @@
 #
 # Render usa su runtime nativo de JavaScript/TypeScript. BUN_VERSION y
 # bun.lock garantizan que el build y el runtime usen Bun 1.4.4 de forma
-# reproducible. No se requiere Docker.
+# reproducible.
 #
 # Para cada agencia se crea un Web Service y un disco con nombres únicos.
 # Los secretos se introducen en Render; nunca se versionan aquí.

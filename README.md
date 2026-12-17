@@ -119,8 +119,7 @@ Copia `.env.example` a `.env` y configura los valores. Las variables se cargan a
 | `NODE_ENV` | No | `development` (default), `test` o `production`. |
 | `SESSION_SECRET` | Sí | Firma de sesiones; mínimo 32 caracteres. La aplicación falla al arrancar si falta. |
 | `BROKER_ADMIN_PASSCODE` | Sí en producción | Protege y permite el bootstrap del Broker principal. |
-| `DEPLOYMENT_MODE` | No | `dedicated` (default) o `shared`. |
-| `TENANT_INVITE_CODE` | Sí en `shared` | Autoriza alta de agencies; mínimo 12 caracteres. |
+| `DEPLOYMENT_MODE` | No | `dedicated` (único modelo comercial actual). |
 | `PORT` | No | Puerto HTTP; default `3000`. |
 | `TRUST_PROXY_HOPS` | No | Número de proxies confiables; default `1` en producción. |
 | `SUPABASE_URL` | Para Supabase | URL del proyecto Supabase. |
@@ -140,9 +139,9 @@ openssl rand -hex 32
 
 ---
 
-## 6. Modelos operativos
+## 6. Modelo operativo
 
-### Dedicado — baseline de producción
+### Instancia dedicada — baseline de producción
 
 Una agencia por instancia:
 
@@ -153,16 +152,6 @@ Una agencia por instancia:
 - backup y restore de esa agencia.
 
 Este modelo es el recomendado para la oferta comercial porque minimiza el riesgo de datos cruzados y permite límites de capacidad claros.
-
-### Compartido — piloto explícito
-
-Varias agencias en una misma instancia:
-
-- requiere `DEPLOYMENT_MODE=shared`;
-- requiere `TENANT_INVITE_CODE` fuerte;
-- el aislamiento se mantiene en Express por `tenantId`;
-- una instancia tiene un único escritor de estado;
-- no se debe escalar horizontalmente sin rediseñar el repositorio y el control de concurrencia.
 
 La documentación completa está en `docs/ARQUITECTURA-OPERATIVA.md`.
 
@@ -204,7 +193,7 @@ No mezcles Bun y npm sobre la misma instalación de `node_modules`.
 
 El frontend se construye en `dist/`. En producción el servidor Express sirve esos archivos estáticos.
 
-El despliegue comercial usa **Render nativo con Bun**, sin Docker:
+El despliegue comercial usa **Render nativo con Bun**:
 
 ```text
 Build command: bun install --frozen-lockfile && bun run build

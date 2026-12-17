@@ -50,13 +50,13 @@ El Proveedor otorga al Cliente una **Licencia de Uso Comercial Marca Blanca** *(
    * El modelo contratado usa cuentas de Render y Supabase administradas por el Proveedor, con un Web Service y disco persistente de Render, además de un proyecto Supabase dedicado para cada agencia. Las credenciales y los datos de una agencia no se comparten con otra instancia.
    * La disponibilidad y las capacidades dependen del plan, región, uso, límites y políticas vigentes de Render, Supabase y del registrador de dominio. Los planes gratuitos pueden pausarse o tener límites y no constituyen una opción de producción 24/7.
    * Ninguna disposición de este documento promete SLA de hosting, continuidad eléctrica, soporte de terceros, capacidad de almacenamiento o recuperación de datos que no haya sido contratada y probada expresamente.
-3. **Respaldo y portabilidad:** La exportación JSON del panel no incluye los archivos binarios de imágenes ni de la bóveda. La herramienta técnica del Proveedor puede generar manualmente un ZIP que incluya datos y archivos, con hashes de integridad; actualmente no cifra el ZIP ni ejecuta respaldos programados por sí sola. La frecuencia, cifrado, ubicación, retención y costo de cualquier servicio gestionado de respaldo deben constar en la cotización o anexo aceptado. No se garantiza RPO/RTO ni un respaldo automático mientras no se contrate y valide expresamente.
+3. **Respaldo y portabilidad:** La exportación JSON del panel no incluye los archivos binarios de imágenes ni de la bóveda. La herramienta técnica del Proveedor genera un ZIP con datos, archivos y hashes de integridad, y cifra el archivo con AES-256-GCM cuando se configura la clave de cifrado. La clave de cifrado se gestiona por agencia. La copia externa es manual y puede contratarse como add-on; su frecuencia, ubicación, retención, costo, responsable, alertas y procedimiento de restauración deben constar por escrito. El sistema actual no automatiza la copia externa ni la programación de respaldos. No se garantiza RPO/RTO ni un respaldo automático mientras no se contrate y valide expresamente.
 
 
 ---
 
 ## 6. Alcance de Soporte y Responsabilidad Documental
-* El Proveedor atenderá fallos técnicos o dudas operativas de lunes a viernes en horario laboral vía WhatsApp/correo (`[Tu horario, ej. 9:00 a.m. – 5:00 p.m.]`).
+* El horario, canal, tiempos de respuesta y exclusiones de soporte se acuerdan por escrito antes de la activación. Sin esa definición, no se promete SLA ni atención fuera del horario acordado.
 * La plataforma facilita la organización, resguardo privado y revisión visual de recaudos cargados por el equipo de la inmobiliaria. **La revisión jurídica, autenticidad de documentos catastrales, solvencias y validez de cada operación inmobiliaria son responsabilidad exclusiva del Broker y su equipo.**
 
 ---

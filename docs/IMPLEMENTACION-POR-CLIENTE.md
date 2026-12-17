@@ -4,7 +4,7 @@
 **Estado:** procedimiento técnico-operativo para el proveedor  
 **Última revisión:** Diciembre de 2026
 
-> Esta guía reemplaza el procedimiento anterior basado en Docker. CatastraVE se despliega con el runtime nativo de Render y Bun. Docker no es necesario para desarrollo, pruebas ni producción.
+> CatastraVE se despliega con el runtime nativo de Render y Bun.
 
 ---
 
@@ -228,24 +228,6 @@ Los archivos por agencia pueden versionarse porque no contienen secretos, pero d
 
 El uso de disco persistente implica una breve ventana de reinicio en cada deploy. Sin disco, el sistema local es efímero y no debe utilizarse como respaldo durable.
 
-### Migrar un servicio existente que todavía usa Docker
-
-No eliminar el servicio anterior hasta completar la migración y conservar un rollback:
-
-1. crear y verificar un backup completo;
-2. registrar el commit desplegado, variables y configuración del servicio anterior;
-3. crear el Web Service nativo nuevo con nombres únicos, disco en `/opt/render/project/src/.data` y secretos nuevos;
-4. apuntar temporalmente el dominio de prueba al servicio nuevo;
-5. ejecutar `/api/health`, `/api/ready`, login, catálogo, captura, bóveda y PDF;
-6. comparar conteos de Supabase y ejecutar un restore drill aislado;
-7. cambiar el DNS al servicio nuevo y monitorear;
-8. mantener el servicio anterior y sus backups durante el período de retención pactado;
-9. eliminar el servicio y disco antiguos solo después de confirmar que no hay escrituras pendientes ni tráfico residual.
-
-Si se conserva el mismo servicio de Render, cambiar el runtime y los comandos desde **Settings → Build** siguiendo la documentación de Render. No mover ni reutilizar a ciegas un disco montado en `/app/.data`: primero se debe respaldar y verificar cómo se conserva o transfiere ese filesystem.
-
----
-
 ## 6. Variables de entorno de Render
 
 | Variable | Valor | Obligatoria | Notas |
@@ -326,7 +308,7 @@ No afirmar que la marca blanca cambia el titular legal, la propiedad intelectual
    - TTL automático o 3600.
 5. Para un dominio raíz, seguir la indicación de Render/registrador; puede requerir ALIAS/ANAME en lugar de CNAME.
 6. Esperar la verificación y el certificado TLS.
-7. Confirmar que las cookies `Secure; SameSite=None; Partitioned` funcionan en el dominio final.
+7. Confirmar que las cookies `Secure; SameSite=Lax` funcionan en el dominio final.
 
 El dominio temporal `onrender.com` sirve para validación; la entrega comercial debe indicar el dominio final verificado.
 
@@ -408,13 +390,31 @@ Supabase Free no debe tratarse como respaldo gestionado de producción: el proye
 
 El ZIP generado por CatastraVE puede contener datos, media, bóveda y un manifest con hashes de integridad. El archivo se cifra con AES-256-GCM cuando `BACKUP_ENCRYPTION_KEY` está configurada. En producción, `BACKUP_DIR` y `BACKUP_ENCRYPTION_KEY` son obligatorias.
 
-Crear un backup manual:
+Crear un backup manual con las variables de producción configuradas:
 
 ```bash
-bun run backup:create -- --source supabase --output backups/<slug>-<fecha>.zip
+bun run backup:create -- --source supabase
 ```
 
-El backup incluye información sensible, como hashes de contraseñas y documentos privados. El script cifra el ZIP y verifica hashes al restaurar, pero no automatiza una copia externa. Trasladar el archivo cifrado a un destino con acceso restringido, registrar su retención y comprobar su integridad.
+El comando usa `BACKUP_DIR` como destino y exige `BACKUP_ENCRYPTION_KEY`
+en producción. El backup incluye información sensible, como hashes de
+contraseñas y documentos privados. El script cifra el ZIP y verifica hashes
+al restaurar, pero no automatiza una copia externa. Trasladar el archivo
+cifrado a un destino con acceso restringido, registrar su retención y
+comprobar su integridad.
+
+Cuando se venda el backup externo como add-on, acordar por escrito:
+
+- frecuencia de copia;
+- destino externo y acceso;
+- retención;
+- responsable operativo;
+- alerta ante fallo;
+- procedimiento de restauración;
+- clave de cifrado y rotación.
+
+El add-on es manual hasta que exista una automatización aprobada. No
+prometer RPO/RTO ni periodicidad automática mientras no se mida el proceso.
 
 La restauración exige `--confirm` y, en producción, `ALLOW_RESTORE=true`. El flujo actual sincroniza los registros del archivo con el destino; no se debe tratar como sustitución completa y atómica de la base existente ni como garantía de rollback. Probar primero en un proyecto Supabase aislado y comparar conteos, archivos y hashes. No restaurar directamente sobre producción sin una ventana aprobada y una copia previa.
 
@@ -458,6 +458,8 @@ Esta sección debe coincidir con el contrato firmado y con la política de priva
 - [ ] tasa Bs/USD configurada;
 - [ ] pruebas públicas y privadas completadas;
 - [ ] PDF sin PII verificado;
+- [ ] responsable, periodicidad, retención y alerta del backup externo definidos;
+- [ ] procedimiento de restauración del backup externo documentado;
 - [ ] backup creado y restaurado en aislamiento;
 - [ ] credenciales y procedimiento de recuperación registrados;
 - [ ] capacitación agendada;

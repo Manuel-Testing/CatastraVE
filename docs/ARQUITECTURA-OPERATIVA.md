@@ -4,24 +4,11 @@
 
 CatastraVE usa una aplicación Express + React con aislamiento lógico por agencia (`tenantId`). El backend usa la llave `service_role` de Supabase, por lo que **Express es la frontera real de autorización**; la RLS de Supabase es una segunda capa y no sustituye las validaciones del servidor.
 
-El baseline comercial es una **instancia dedicada por agencia**. El modo compartido existe para pilotos, pero conserva un único escritor de estado y no está preparado para escalado horizontal.
+El baseline comercial es una **instancia dedicada por agencia**.
 
 ---
 
-## 2. Modos de despliegue
-
-| Aspecto | Dedicado | Compartido |
-|---|---|---|
-| Agencias | 1 | Varias |
-| Aplicación | 1 instancia | 1 instancia |
-| Supabase | 1 proyecto | 1 proyecto compartido |
-| `service_role` | Exclusiva | Compartida con aislamiento en backend |
-| Dominio | Independiente | Subdominio/dominio por tenant |
-| Escritores | 1 | 1 |
-| Escala horizontal | No sin redis/transaccional | No sin redis/transaccional |
-| Uso recomendado | Producción comercial | Piloto controlado |
-
-### Dedicado
+## 2. Modelo de despliegue dedicado
 
 Variables mínimas:
 
@@ -34,17 +21,6 @@ TRUST_PROXY_HOPS=1
 ```
 
 Cada agencia debe tener su propio proyecto Supabase y sus propios buckets. Esto reduce el riesgo de datos cruzados y permite definir límites de capacidad por agencia.
-
-### Compartido
-
-```env
-DEPLOYMENT_MODE=shared
-TENANT_INVITE_CODE=<mínimo 12 caracteres>
-SESSION_SECRET=<mínimo 32 caracteres>
-BROKER_ADMIN_PASSCODE=<secreto>
-```
-
-El código de invitación solo habilita el alta de una nueva agencia. No sustituye la autenticación de los usuarios ni debe compartirse públicamente.
 
 ---
 
@@ -221,7 +197,7 @@ copiarse fuera del host y borrarse según la política de retención.
 
 ### Render nativo
 
-El baseline productivo usa el runtime nativo de JavaScript/TypeScript de Render con Bun 1.4.4. Docker no forma parte del flujo.
+El baseline productivo usa el runtime nativo de JavaScript/TypeScript de Render con Bun 1.4.4.
 
 `render.yaml` define la plantilla de una instancia dedicada:
 
