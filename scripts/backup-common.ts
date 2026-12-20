@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
-import type { Property } from '../src/types/property';
+import type { Property, PropertyReview } from '../src/types/property';
 import type { StoredUser, TenantRecord } from '../server/storage/types';
 
 export const BACKUP_FORMAT_VERSION = 1;
@@ -16,6 +16,7 @@ export interface BackupDatabase {
   tenants: TenantRecord[];
   users: StoredUser[];
   properties: Property[];
+  propertyReviews: PropertyReview[];
 }
 
 export type AssetOrigin = 'local' | 'supabase';
@@ -153,9 +154,16 @@ export function parseBackupDatabase(raw: string): BackupDatabase {
   if (
     !Array.isArray(candidate.tenants) ||
     !Array.isArray(candidate.users) ||
-    !Array.isArray(candidate.properties)
+    !Array.isArray(candidate.properties) ||
+    (candidate.propertyReviews !== undefined && !Array.isArray(candidate.propertyReviews))
   ) {
     throw new Error('database.json está incompleto o tiene un formato inválido.');
+  }
+
+  if (candidate.propertyReviews === undefined) {
+    console.warn(
+      '[Restore] Backup legacy sin propertyReviews; el historial de auditoría no se restaurará.'
+    );
   }
 
   return {
@@ -164,6 +172,7 @@ export function parseBackupDatabase(raw: string): BackupDatabase {
     tenants: candidate.tenants,
     users: candidate.users,
     properties: candidate.properties,
+    propertyReviews: candidate.propertyReviews ?? [],
   };
 }
 

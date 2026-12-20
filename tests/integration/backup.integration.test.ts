@@ -1,10 +1,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
-import type { Property } from '../../src/types/property';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { Property, PropertyReview } from '../../src/types/property';
 import type { StoredUser, TenantRecord } from '../../server/storage/types';
 import { createBackup } from '../../scripts/backup';
 import { restoreBackup } from '../../scripts/restore';
+import { sha256 } from '../../scripts/backup-common';
 
 const temporaryRoots: string[] = [];
 const originalBackupDir = process.env.BACKUP_DIR;
@@ -94,9 +95,26 @@ describe('backup and restore', () => {
 
     fs.mkdirSync(path.join(sourceDataDir, 'uploads'), { recursive: true });
     fs.mkdirSync(path.join(sourceDataDir, 'vault'), { recursive: true });
+    const propertyReview: PropertyReview = {
+      id: 'review-backup',
+      tenantId: tenant.id,
+      propertyId: property.id,
+      decision: 'aprobada',
+      notes: 'Auditoría de respaldo',
+      reviewerId: user.id,
+      reviewerName: user.name,
+      createdAt: '2026-01-02T00:00:00.000Z',
+    };
+
     fs.writeFileSync(
       path.join(sourceDataDir, 'store.json'),
-      JSON.stringify({ version: 5, tenants: [tenant], users: [user], properties: [property] })
+      JSON.stringify({
+        version: 5,
+        tenants: [tenant],
+        users: [user],
+        properties: [property],
+        propertyReviews: [propertyReview],
+      })
     );
     fs.writeFileSync(path.join(sourceDataDir, 'uploads', 'photo.jpg'), 'media-bytes');
     fs.writeFileSync(path.join(sourceDataDir, 'vault', 'document.pdf'), 'vault-bytes');
@@ -118,14 +136,20 @@ describe('backup and restore', () => {
       dataDir: restoredDataDir,
       encryptionKey: testEncryptionKey,
     });
-    expect(restored).toMatchObject({ target: 'local', records: 3, files: 2 });
+    expect(restored).toMatchObject({ target: 'local', records: 4, files: 2 });
 
     const restoredStore = JSON.parse(
       fs.readFileSync(path.join(restoredDataDir, 'store.json'), 'utf8')
-    ) as { tenants: TenantRecord[]; users: StoredUser[]; properties: Property[] };
+    ) as {
+      tenants: TenantRecord[];
+      users: StoredUser[];
+      properties: Property[];
+      propertyReviews: PropertyReview[];
+    };
     expect(restoredStore.tenants).toHaveLength(1);
     expect(restoredStore.users).toHaveLength(1);
     expect(restoredStore.properties).toHaveLength(1);
+    expect(restoredStore.propertyReviews).toEqual([propertyReview]);
     expect(fs.readFileSync(path.join(restoredDataDir, 'uploads', 'photo.jpg'), 'utf8')).toBe(
       'media-bytes'
     );
@@ -164,6 +188,58 @@ describe('backup and restore', () => {
 
     expect(created.outputPath.startsWith(backupDir)).toBe(true);
     expect(fs.existsSync(created.outputPath)).toBe(true);
+  });
+
+  it('restores legacy backups without propertyReviews with an explicit warning', async () => {
+    const root = makeTemporaryRoot();
+    const sourceDataDir = path.join(root, 'source-data');
+    const archivePath = path.join(root, 'legacy-backup.zip');
+    fs.mkdirSync(path.join(sourceDataDir, 'uploads'), { recursive: true });
+    fs.writeFileSync(
+      path.join(sourceDataDir, 'store.json'),
+      JSON.stringify({ version: 5, tenants: [], users: [], properties: [] })
+    );
+    await createBackup({
+      source: 'local',
+      output: archivePath,
+      dataDir: sourceDataDir,
+      temporaryRoot: root,
+    });
+
+    const AdmZip = (await import('adm-zip')).default;
+    const zip = new AdmZip(archivePath);
+    const databaseEntry = zip.getEntry('database.json');
+    const manifestEntry = zip.getEntry('manifest.json');
+    expect(databaseEntry).not.toBeNull();
+    expect(manifestEntry).not.toBeNull();
+    const database = JSON.parse(databaseEntry!.getData().toString('utf8')) as Record<string, unknown>;
+    delete database.propertyReviews;
+    const databaseBuffer = Buffer.from(`${JSON.stringify(database, null, 2)}\n`);
+    const manifest = JSON.parse(manifestEntry!.getData().toString('utf8')) as {
+      databaseSha256: string;
+    };
+    manifest.databaseSha256 = sha256(databaseBuffer);
+    zip.updateFile('database.json', databaseBuffer);
+    zip.updateFile('manifest.json', Buffer.from(JSON.stringify(manifest, null, 2) + '\n'));
+    zip.writeZip(archivePath);
+
+    const warning = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const restoredDataDir = path.join(root, 'legacy-restored-data');
+    const restored = await restoreBackup({
+      archivePath,
+      target: 'local',
+      confirmed: true,
+      dataDir: restoredDataDir,
+    });
+    expect(restored).toMatchObject({ target: 'local', records: 0, files: 0 });
+    expect(warning).toHaveBeenCalledWith(
+      expect.stringContaining('Backup legacy sin propertyReviews')
+    );
+    const restoredStore = JSON.parse(
+      fs.readFileSync(path.join(restoredDataDir, 'store.json'), 'utf8')
+    ) as { propertyReviews: unknown[] };
+    expect(restoredStore.propertyReviews).toEqual([]);
+    warning.mockRestore();
   });
 
   it('rejects a backup whose file hash was modified', async () => {

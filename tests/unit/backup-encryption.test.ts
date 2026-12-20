@@ -30,6 +30,28 @@ describe('backup encryption', () => {
     expect(decryptBackupBuffer(original, key)).toEqual(original);
   });
 
+  it('preserves property review history through encrypted JSON round-tripping', () => {
+    const database = {
+      version: 1,
+      tenants: [],
+      users: [],
+      properties: [],
+      propertyReviews: [{
+        id: 'review-encrypted',
+        tenantId: 'tenant-a',
+        propertyId: 'property-a',
+        decision: 'observaciones',
+        notes: 'Validar documento',
+        reviewerId: 'broker-a',
+        reviewerName: 'Broker A',
+        createdAt: '2026-01-02T00:00:00.000Z',
+      }],
+    };
+    const encrypted = encryptBackupBuffer(Buffer.from(JSON.stringify(database)), key);
+    const restored = JSON.parse(decryptBackupBuffer(encrypted, key).toString('utf8'));
+    expect(restored.propertyReviews).toEqual(database.propertyReviews);
+  });
+
   it('rejects encrypted backups without a valid key', () => {
     const encrypted = encryptBackupBuffer(Buffer.from('backup-data'), key);
 

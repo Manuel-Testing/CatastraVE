@@ -4,7 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ZipArchive } from 'archiver';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import type { BrandConfig } from '../src/types/property';
+import type { BrandConfig, PropertyReview } from '../src/types/property';
 import {
   getSupabaseAdmin,
   mapRowToProperty,
@@ -125,24 +125,38 @@ async function readLocalDatabase(dataDir: string): Promise<BackupDatabase> {
     throw new Error('El almacén local .data/store.json tiene un formato inválido.');
   }
 
+  if (parsed.propertyReviews !== undefined && !Array.isArray(parsed.propertyReviews)) {
+    throw new Error('El almacén local .data/store.json tiene propertyReviews inválido.');
+  }
+  if (parsed.propertyReviews === undefined) {
+    console.warn(
+      '[Backup] .data/store.json no contiene propertyReviews; se incluirá historial vacío.'
+    );
+  }
+
   return {
     version: typeof parsed.version === 'number' ? parsed.version : 4,
     tenants: parsed.tenants,
     users: parsed.users,
     properties: parsed.properties,
+    propertyReviews: parsed.propertyReviews ?? [],
   };
 }
 
 async function readSupabaseDatabase(
   client: SupabaseClient
 ): Promise<BackupDatabase> {
-  const [tenantsResult, usersResult, propertiesResult] = await Promise.all([
+  const [tenantsResult, usersResult, propertiesResult, reviewsResult] = await Promise.all([
     client.from('tenants').select('*').order('created_at', { ascending: true }),
     client.from('users').select('*').order('created_at', { ascending: false }),
     client
       .from('properties')
       .select('*')
       .order('created_at', { ascending: false }),
+    client
+      .from('property_review')
+      .select('*')
+      .order('created_at', { ascending: true }),
   ]);
 
   if (tenantsResult.error) {
@@ -156,6 +170,31 @@ async function readSupabaseDatabase(
       `No se pudo exportar properties: ${propertiesResult.error.message}`
     );
   }
+  if (reviewsResult.error) {
+    throw new Error(
+      `No se pudo exportar property_review: ${reviewsResult.error.message}`
+    );
+  }
+
+  const propertyReviews: PropertyReview[] = ((reviewsResult.data ?? []) as Array<{
+    id: string;
+    tenant_id: string;
+    property_id: string;
+    decision: PropertyReview['decision'];
+    notes: string | null;
+    reviewer_id: string;
+    reviewer_name: string;
+    created_at: string;
+  }>).map((row) => ({
+    id: row.id,
+    tenantId: row.tenant_id,
+    propertyId: row.property_id,
+    decision: row.decision,
+    notes: row.notes,
+    reviewerId: row.reviewer_id,
+    reviewerName: row.reviewer_name,
+    createdAt: row.created_at,
+  }));
 
   return {
     version: 4,
@@ -168,6 +207,7 @@ async function readSupabaseDatabase(
     properties: (propertiesResult.data ?? []).map((row) =>
       mapRowToProperty(row as Parameters<typeof mapRowToProperty>[0])
     ),
+    propertyReviews,
   };
 }
 

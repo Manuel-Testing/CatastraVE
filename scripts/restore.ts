@@ -184,7 +184,10 @@ function restoreLocal(
 
   return {
     records:
-      database.tenants.length + database.users.length + database.properties.length,
+      database.tenants.length +
+      database.users.length +
+      database.properties.length +
+      database.propertyReviews.length,
     files: assets.length,
   };
 }
@@ -239,7 +242,10 @@ async function restoreSupabase(
 
   return {
     records:
-      database.tenants.length + database.users.length + database.properties.length,
+      database.tenants.length +
+      database.users.length +
+      database.properties.length +
+      database.propertyReviews.length,
     files: assets.length,
   };
 }
