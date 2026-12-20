@@ -213,14 +213,23 @@ async function listBucketObjects(
     if (depth > 20) {
       throw new Error('La jerarquía del bucket Supabase excede la profundidad segura.');
     }
-    const { data, error } = await client.storage
-      .from(bucket)
-      .list(prefix, { limit: 1000 });
-    if (error) {
-      throw new Error(`No se pudo listar el bucket ${bucket}: ${error.message}`);
+    const pageSize = 1000;
+    const entries: Array<{ name: string; id?: string | null }> = [];
+    let offset = 0;
+    while (true) {
+      const { data, error } = await client.storage
+        .from(bucket)
+        .list(prefix, { limit: pageSize, offset });
+      if (error) {
+        throw new Error(`No se pudo listar el bucket ${bucket}: ${error.message}`);
+      }
+      const page = data ?? [];
+      entries.push(...page);
+      if (page.length < pageSize) break;
+      offset += page.length;
     }
 
-    for (const item of data ?? []) {
+    for (const item of entries) {
       const objectPath = prefix ? `${prefix}/${item.name}` : item.name;
       if (!item.id) {
         await walk(objectPath, depth + 1);

@@ -196,13 +196,17 @@ describe('backup and restore', () => {
     zip.updateFile('manifest.json', Buffer.from(JSON.stringify(manifest)));
     zip.writeZip(archivePath);
 
+    const restoredDataDir = path.join(root, 'restored-data');
     await expect(
       restoreBackup({
         archivePath,
         target: 'local',
         confirmed: true,
-        dataDir: path.join(root, 'restored-data'),
+        dataDir: restoredDataDir,
       })
     ).rejects.toThrow(/integridad/i);
+    expect(fs.existsSync(path.join(restoredDataDir, 'store.json'))).toBe(false);
+    expect(fs.existsSync(path.join(restoredDataDir, 'uploads'))).toBe(false);
+    expect(fs.existsSync(path.join(restoredDataDir, 'vault'))).toBe(false);
   });
 });

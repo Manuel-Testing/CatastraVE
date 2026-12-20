@@ -26,6 +26,7 @@ interface AuthGateProps {
   brokerClaimed: boolean;
   envPasscodeConfigured: boolean;
   tenantCreationEnabled?: boolean;
+  ssoEnabled?: boolean;
   contactWhatsapp?: string;
   sessionNotice?: string | null;
   onAuthenticated: (
@@ -48,6 +49,7 @@ export function AuthGate({
   brokerClaimed,
   envPasscodeConfigured,
   tenantCreationEnabled = false,
+  ssoEnabled = false,
   contactWhatsapp = '',
   sessionNotice,
   onAuthenticated,
@@ -127,6 +129,30 @@ export function AuthGate({
         err instanceof Error ? err.message : 'Error de conexión con el servidor.'
       );
     } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleStartSso = async () => {
+    setError(null);
+    setIsSubmitting(true);
+    try {
+      const random = crypto.getRandomValues(new Uint8Array(32));
+      const binary = Array.from(random, (byte) => String.fromCharCode(byte)).join('');
+      const state = btoa(binary).split('+').join('-').split('/').join('_').replace(/=+$/g, '');
+      sessionStorage.setItem('catastrave_sso_state', state);
+      const response = await apiFetch<{ authorizationUrl: string }>(
+        '/api/auth/sso/start',
+        {
+          method: 'POST',
+          skipUnauthorizedRedirect: true,
+          body: JSON.stringify({ state }),
+        }
+      );
+      window.location.assign(response.authorizationUrl);
+    } catch (err: unknown) {
+      sessionStorage.removeItem('catastrave_sso_state');
+      setError(err instanceof Error ? err.message : 'No se pudo iniciar el acceso entre dominios.');
       setIsSubmitting(false);
     }
   };
@@ -816,6 +842,17 @@ export function AuthGate({
                 </>
               )}
             </button>
+
+            {ssoEnabled && (
+              <button
+                type="button"
+                disabled={isSubmitting}
+                onClick={handleStartSso}
+                className="w-full min-h-[44px] px-4 py-2 rounded-xl border border-slate-300 text-navy-900 hover:bg-slate-50 disabled:opacity-60 text-sm font-semibold"
+              >
+                Continuar con sesión de otro dominio autorizado
+              </button>
+            )}
 
             <div className="text-right">
               <button

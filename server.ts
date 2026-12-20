@@ -3,11 +3,14 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { PORT } from './server/config';
 import { serverEnv } from './server/env';
+import { isSupabaseEnabled } from './server/supabase';
 import { serveMediaFile } from './server/media';
 import {
   apiNotFoundHandler,
   asyncHandler,
   globalErrorHandler,
+  requireAuth,
+  type AuthenticatedRequest,
 } from './server/middleware/auth';
 import { adminRouter } from './server/routes/admin';
 import { authRouter } from './server/routes/auth';
@@ -20,8 +23,9 @@ import {
   getStorageDiagnostic,
   hasBrokerAccount,
   initStore,
-  isMediaUrlReferencedByTenant,
+  getMediaAccessForTenant,
   resolveTenant,
+  resolveTenantForRequest,
 } from './server/store';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -91,13 +95,42 @@ app.get('/api/media/:filename', (req, res) => {
       : typeof req.query.tenant === 'string'
         ? req.query.tenant
         : undefined;
-  const tenant = resolveTenant(tenantQuery, req.hostname);
+  const tenant = resolveTenantForRequest(
+    tenantQuery,
+    req.hostname,
+    serverEnv.allowTenantQuerySelector,
+    serverEnv.tenantBaseDomain
+  );
+  if (!tenant) {
+    res.status(421).json({ error: 'Host de agencia no autorizado.' });
+    return;
+  }
   const mediaUrl = `/api/media/${req.params.filename}`;
-  if (!isMediaUrlReferencedByTenant(mediaUrl, tenant.id)) {
+  const access = getMediaAccessForTenant(mediaUrl, tenant.id);
+  if (!access) {
     res.status(404).json({ error: 'Imagen no encontrada.' });
     return;
   }
-  serveMediaFile(req, res);
+
+  const sendImage = () => {
+    serveMediaFile(req, res);
+  };
+  if (access.isPublic) {
+    sendImage();
+    return;
+  }
+
+  requireAuth(req as AuthenticatedRequest, res, () => {
+    const user = (req as AuthenticatedRequest).authUser;
+    if (
+      !user || user.tenantId !== tenant.id ||
+      (user.role !== 'broker' && !access.ownerIds.includes(user.sub))
+    ) {
+      res.status(404).json({ error: 'Imagen no encontrada.' });
+      return;
+    }
+    sendImage();
+  });
 });
 
 // Consolidated bootstrap endpoint (1 fast round-trip on load, supports ?oficina=<slug>)
@@ -111,11 +144,17 @@ app.get(
         : typeof req.query.tenant === 'string'
           ? req.query.tenant
           : undefined;
-    const hostHeader =
-      typeof req.headers['x-forwarded-host'] === 'string'
-        ? req.headers['x-forwarded-host']
-        : req.headers.host;
-    const tenant = resolveTenant(tenantQuery, hostHeader);
+    // Express considers X-Forwarded-Host only when the remote proxy is trusted.
+    const tenant = resolveTenantForRequest(
+      tenantQuery,
+      req.hostname,
+      serverEnv.allowTenantQuerySelector,
+      serverEnv.tenantBaseDomain
+    );
+    if (!tenant) {
+      res.status(421).json({ error: 'Host de agencia no autorizado.' });
+      return;
+    }
     const envPasscodeConfigured = Boolean(serverEnv.brokerAdminPasscode);
     const tenantCreationEnabled =
       serverEnv.deploymentMode === 'shared' &&
@@ -131,6 +170,7 @@ app.get(
         brokerClaimed: hasBrokerAccount(tenant.id),
         envPasscodeConfigured,
         tenantCreationEnabled,
+        ssoEnabled: serverEnv.ssoEnabled && isSupabaseEnabled(),
       },
     });
   })

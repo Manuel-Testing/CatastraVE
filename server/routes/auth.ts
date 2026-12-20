@@ -1,6 +1,8 @@
-import { Router } from 'express';
+import crypto from 'node:crypto';
+import { Router, type Request } from 'express';
 import type { Ciudad, CommercialMode } from '../../src/types/property';
 import { serverEnv } from '../env';
+import { consumeTenantSsoGrant, createTenantSsoGrant, isSupabaseEnabled } from '../supabase';
 import { asyncHandler, requireAuth, type AuthenticatedRequest } from '../middleware/auth';
 import {
   clearSessionCookie,
@@ -27,6 +29,8 @@ import {
   hasBrokerAccount,
   normalizeSlug,
   resolveTenant,
+  resolveTenantForRequest,
+  resolveTenantFromHost,
   toPublicUser,
   updateUser,
 } from '../store';
@@ -34,12 +38,57 @@ import {
 export const authRouter = Router();
 
 const authLimiter = createRateLimiter(15 * 60 * 1000, 30);
+const credentialAttemptLimiter = createRateLimiter(15 * 60 * 1000, 10);
+const ssoAttemptLimiter = createRateLimiter(15 * 60 * 1000, 10);
+const SSO_GRANT_TTL_MS = 60_000;
+const SSO_VALUE_PATTERN = /^[A-Za-z0-9_-]{43,128}$/;
+
+function normalizeSsoHost(host: string): string {
+  return host.trim().toLowerCase().replace(/\\.$/, '');
+}
+
+function canonicalSsoHost(tenant: NonNullable<ReturnType<typeof findTenantById>>): string | null {
+  if (tenant.customDomainVerified && tenant.brandConfig.customDomain) {
+    return normalizeSsoHost(tenant.brandConfig.customDomain);
+  }
+  const baseDomain = serverEnv.tenantBaseDomain.trim().toLowerCase().replace(/^www\\./, '');
+  return baseDomain ? `${tenant.slug}.${baseDomain}` : null;
+}
+
+function hashSsoValue(value: string): string {
+  return crypto.createHash('sha256').update(value).digest('hex');
+}
+
+function getRequestTenant(req: Request) {
+  const selector =
+    typeof req.query.oficina === 'string'
+      ? req.query.oficina
+      : typeof req.query.tenant === 'string'
+        ? req.query.tenant
+        : undefined;
+  return resolveTenantForRequest(
+    selector,
+    req.hostname,
+    serverEnv.allowTenantQuerySelector,
+    serverEnv.tenantBaseDomain
+  );
+}
 
 // First-run Broker Admin Setup for the primary tenant (locks once claimed or if BROKER_ADMIN_PASSCODE env is set)
 authRouter.post(
   '/claim-broker',
-  authLimiter,
+  credentialAttemptLimiter,
   asyncHandler(async (req, res) => {
+    const requestTenant = getRequestTenant(req);
+    if (!requestTenant) {
+      res.status(421).json({ error: 'Host de agencia no autorizado.' });
+      return;
+    }
+    if (requestTenant.id !== DEFAULT_TENANT_ID) {
+      res.status(403).json({ error: 'El alta inicial solo está disponible en la agencia principal.' });
+      return;
+    }
+
     const envPasscode = serverEnv.brokerAdminPasscode;
     if (envPasscode) {
       res.status(409).json({
@@ -233,8 +282,14 @@ authRouter.post(
 // Login for Broker & Asesores (automatically scopes session to user's tenant)
 authRouter.post(
   '/login',
-  authLimiter,
+  credentialAttemptLimiter,
   asyncHandler(async (req, res) => {
+    const requestTenant = getRequestTenant(req);
+    if (!requestTenant) {
+      res.status(421).json({ error: 'Host de agencia no autorizado.' });
+      return;
+    }
+
     const email = sanitizeText(req.body?.email, 120).toLowerCase();
     const password =
       typeof req.body?.password === 'string' ? req.body.password : '';
@@ -248,6 +303,13 @@ authRouter.post(
 
     const envPasscode = serverEnv.brokerAdminPasscode;
     const existingUser = findUserByEmail(email);
+    if (
+      (existingUser && existingUser.tenantId !== requestTenant.id) ||
+      (!existingUser && requestTenant.id !== DEFAULT_TENANT_ID)
+    ) {
+      res.status(401).json({ error: 'Credenciales inválidas.' });
+      return;
+    }
 
     // The master passcode bootstraps only the primary tenant. It is never a
     // cross-tenant superuser in a shared deployment.
@@ -376,6 +438,170 @@ authRouter.post(
   })
 );
 
+// Starts an SSO handoff from an authorized destination host to the agency's canonical host.
+authRouter.post(
+  '/sso/start',
+  ssoAttemptLimiter,
+  asyncHandler(async (req, res) => {
+    if (!serverEnv.ssoEnabled || !isSupabaseEnabled()) {
+      res.status(503).json({ error: 'SSO temporalmente no disponible.' });
+      return;
+    }
+    const tenant = resolveTenantFromHost(req.hostname, serverEnv.tenantBaseDomain);
+    if (!tenant) {
+      res.status(421).json({ error: 'Host de agencia no autorizado.' });
+      return;
+    }
+    const state = typeof req.body?.state === 'string' ? req.body.state : '';
+    if (!SSO_VALUE_PATTERN.test(state)) {
+      res.status(400).json({ error: 'Solicitud SSO inválida.' });
+      return;
+    }
+    const canonicalHost = canonicalSsoHost(tenant);
+    if (!canonicalHost) {
+      res.status(503).json({ error: 'La agencia no tiene dominio canónico configurado.' });
+      return;
+    }
+    const targetHost = normalizeSsoHost(req.hostname);
+    if (targetHost === canonicalHost) {
+      res.status(409).json({ error: 'Este ya es el dominio canónico de la agencia.' });
+      return;
+    }
+
+    const authorizationUrl = new URL(
+      targetHost.endsWith('.localhost') || targetHost === 'localhost'
+        ? `http://${canonicalHost}`
+        : `https://${canonicalHost}`
+    );
+    authorizationUrl.searchParams.set('sso_target', targetHost);
+    authorizationUrl.searchParams.set('sso_state', state);
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    res.json({ authorizationUrl: authorizationUrl.toString() });
+  })
+);
+
+authRouter.post(
+  '/sso/issue',
+  requireAuth,
+  ssoAttemptLimiter,
+  asyncHandler(async (req: AuthenticatedRequest, res) => {
+    if (!serverEnv.ssoEnabled || !isSupabaseEnabled()) {
+      res.status(503).json({ error: 'SSO temporalmente no disponible.' });
+      return;
+    }
+    const user = req.authUser!;
+    const tenant = findTenantById(user.tenantId);
+    const currentHost = normalizeSsoHost(req.hostname);
+    const targetHost = typeof req.body?.targetHost === 'string'
+      ? normalizeSsoHost(req.body.targetHost)
+      : '';
+    const state = typeof req.body?.state === 'string' ? req.body.state : '';
+    const canonicalHost = tenant ? canonicalSsoHost(tenant) : null;
+    const destinationTenant = targetHost
+      ? resolveTenantFromHost(targetHost, serverEnv.tenantBaseDomain)
+      : null;
+
+    if (
+      !tenant?.active || !canonicalHost || currentHost !== canonicalHost ||
+      destinationTenant?.id !== tenant.id || !SSO_VALUE_PATTERN.test(state)
+    ) {
+      res.status(400).json({ error: 'Solicitud SSO inválida.' });
+      return;
+    }
+
+    const grant = crypto.randomBytes(32).toString('base64url');
+    const expiresAt = new Date(Date.now() + SSO_GRANT_TTL_MS).toISOString();
+    try {
+      await createTenantSsoGrant({
+        grantHash: hashSsoValue(grant),
+        tenantId: tenant.id,
+        userId: user.sub,
+        targetHost,
+        stateHash: hashSsoValue(state),
+        tokenVersion: user.tv,
+        expiresAt,
+      });
+    } catch {
+      res.status(503).json({ error: 'SSO temporalmente no disponible.' });
+      return;
+    }
+
+    const callback = new URL(
+      targetHost.endsWith('.localhost') || targetHost === 'localhost'
+        ? `http://${targetHost}`
+        : `https://${targetHost}`
+    );
+    callback.searchParams.set('sso_grant', grant);
+    callback.searchParams.set('sso_state', state);
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    res.json({ callbackUrl: callback.toString(), expiresAt });
+  })
+);
+
+authRouter.post(
+  '/sso/consume',
+  ssoAttemptLimiter,
+  asyncHandler(async (req, res) => {
+    if (!serverEnv.ssoEnabled || !isSupabaseEnabled()) {
+      res.status(503).json({ error: 'SSO temporalmente no disponible.' });
+      return;
+    }
+    const tenant = resolveTenantFromHost(req.hostname, serverEnv.tenantBaseDomain);
+    const grant = typeof req.body?.grant === 'string' ? req.body.grant : '';
+    const state = typeof req.body?.state === 'string' ? req.body.state : '';
+    if (!tenant || !SSO_VALUE_PATTERN.test(grant) || !SSO_VALUE_PATTERN.test(state)) {
+      res.status(401).json({ error: 'Código SSO inválido o expirado.' });
+      return;
+    }
+
+    let consumed: Awaited<ReturnType<typeof consumeTenantSsoGrant>>;
+    try {
+      consumed = await consumeTenantSsoGrant({
+        grantHash: hashSsoValue(grant),
+        tenantId: tenant.id,
+        targetHost: normalizeSsoHost(req.hostname),
+        stateHash: hashSsoValue(state),
+      });
+    } catch {
+      res.status(503).json({ error: 'SSO temporalmente no disponible.' });
+      return;
+    }
+    if (!consumed || consumed.tenant_id !== tenant.id) {
+      res.status(401).json({ error: 'Código SSO inválido o expirado.' });
+      return;
+    }
+
+    const user = findUserById(consumed.user_id);
+    if (
+      !user?.active || user.tenantId !== tenant.id || !tenant.active ||
+      (user.tokenVersion ?? 1) !== consumed.token_version
+    ) {
+      res.status(401).json({ error: 'Código SSO inválido o expirado.' });
+      return;
+    }
+    const token = signSessionToken({
+      sub: user.id,
+      tenantId: tenant.id,
+      email: user.email,
+      name: user.name,
+      role: user.role,
+      tv: user.tokenVersion ?? 1,
+    });
+    setSessionCookie(res, token);
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    res.json({
+      token,
+      user: toPublicUser(user),
+      tenant: { id: tenant.id, slug: tenant.slug },
+      brandConfig: getBrandConfig(tenant.id),
+      publicProperties: getPublicProperties(tenant.id),
+    });
+  })
+);
+
 authRouter.get(
   '/me',
   requireAuth,
@@ -488,7 +714,7 @@ authRouter.post(
 // Single-use recovery code password reset (issued by the office Broker)
 authRouter.post(
   '/reset-password-with-code',
-  authLimiter,
+  credentialAttemptLimiter,
   asyncHandler(async (req, res) => {
     const email = sanitizeText(req.body?.email, 120).toLowerCase();
     const recoveryCode = sanitizeText(req.body?.recoveryCode, 32).toUpperCase();

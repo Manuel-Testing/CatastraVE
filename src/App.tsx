@@ -5,6 +5,7 @@ import {
   useDeferredValue,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from 'react';
 import {
@@ -19,6 +20,7 @@ import {
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { FilterBar } from './components/FilterBar';
 import { Navbar } from './components/Navbar';
+import { BrokerDomainVerification } from './components/BrokerDomainVerification';
 import { PropertyCard } from './components/PropertyCard';
 import { CIUDADES_VENEZUELA } from './data/properties';
 import type {
@@ -134,16 +136,19 @@ export default function App() {
     brokerClaimed: boolean;
     envPasscodeConfigured: boolean;
     tenantCreationEnabled?: boolean;
+    ssoEnabled?: boolean;
   }>({
     brokerClaimed: false,
     envPasscodeConfigured: false,
     tenantCreationEnabled: false,
+    ssoEnabled: false,
   });
 
   // In-memory session state (never persisted to localStorage/sessionStorage)
   const [authToken, setAuthToken] = useState<string | null>(null);
   const [authUser, setAuthUser] = useState<AuthUser | null>(null);
   const [sessionNotice, setSessionNotice] = useState<string | null>(null);
+  const ssoActionStarted = useRef(false);
 
   useEffect(() => {
     registerUnauthorizedHandler((msg) => {
@@ -187,6 +192,7 @@ export default function App() {
             brokerClaimed: boolean;
             envPasscodeConfigured: boolean;
             tenantCreationEnabled?: boolean;
+            ssoEnabled?: boolean;
           };
         } | null;
 
@@ -374,6 +380,70 @@ export default function App() {
     },
     []
   );
+
+  useEffect(() => {
+    if (ssoActionStarted.current) return;
+    const url = new URL(window.location.href);
+    const grant = url.searchParams.get('sso_grant');
+    const state = url.searchParams.get('sso_state');
+
+    if (grant !== null) {
+      ssoActionStarted.current = true;
+      const expectedState = sessionStorage.getItem('catastrave_sso_state');
+      url.searchParams.delete('sso_grant');
+      url.searchParams.delete('sso_state');
+      window.history.replaceState({}, '', url.toString());
+      if (!state || !expectedState || state !== expectedState) {
+        sessionStorage.removeItem('catastrave_sso_state');
+        setSessionNotice('No se pudo validar el retorno de inicio entre dominios.');
+        return;
+      }
+      sessionStorage.removeItem('catastrave_sso_state');
+      apiFetch<{
+        token?: string;
+        user?: AuthUser;
+        tenant?: TenantInfo;
+        brandConfig?: BrandConfig;
+        publicProperties?: Property[];
+      }>('/api/auth/sso/consume', {
+        method: 'POST',
+        skipUnauthorizedRedirect: true,
+        body: JSON.stringify({ grant, state }),
+      })
+        .then((result) => {
+          if (!result.token || !result.user) throw new Error('Código SSO inválido o expirado.');
+          handleAuthenticated(result.token, result.user, result);
+        })
+        .catch((error: unknown) => {
+          setSessionNotice(error instanceof Error ? error.message : 'No se pudo completar el inicio SSO.');
+        });
+      return;
+    }
+
+    const targetHost = url.searchParams.get('sso_target');
+    if (!targetHost || !state || isBootstrapping || !authUser || authUser.mustChangePassword) {
+      return;
+    }
+    ssoActionStarted.current = true;
+    apiFetch<{ callbackUrl?: string }>('/api/auth/sso/issue', {
+      method: 'POST',
+      token: authToken ?? undefined,
+      skipUnauthorizedRedirect: true,
+      body: JSON.stringify({ targetHost, state }),
+    })
+      .then((result) => {
+        if (!result.callbackUrl) throw new Error('No se recibió el destino autorizado.');
+        const callback = new URL(result.callbackUrl);
+        if (callback.hostname.toLowerCase() !== targetHost.toLowerCase()) {
+          throw new Error('El destino SSO no coincide con el dominio solicitado.');
+        }
+        window.location.assign(callback.toString());
+      })
+      .catch((error: unknown) => {
+        ssoActionStarted.current = false;
+        setSessionNotice(error instanceof Error ? error.message : 'No se pudo completar el inicio SSO.');
+      });
+  }, [authToken, authUser, handleAuthenticated, isBootstrapping]);
 
   const handleLogout = useCallback(async () => {
     await apiFetch('/api/auth/logout', {
@@ -668,6 +738,7 @@ export default function App() {
                   tenantCreationEnabled={Boolean(
                     authStatus.tenantCreationEnabled
                   )}
+                  ssoEnabled={Boolean(authStatus.ssoEnabled)}
                   contactWhatsapp={brandConfig.contactWhatsapp}
                   sessionNotice={sessionNotice}
                   onAuthenticated={handleAuthenticated}
@@ -694,17 +765,24 @@ export default function App() {
                     onLogout={handleLogout}
                   />
                 ) : (
-                  <AdminDashboard
-                    authToken={authToken}
-                    authUser={authUser}
-                    activeTenant={activeTenant}
-                    brandConfig={brandConfig}
-                    onBrandUpdated={setBrandConfig}
-                    onPublicCatalogUpdated={setProperties}
-                    onOpenPublishForm={() => setActiveTab('asesor')}
-                    onInspectProperty={(prop) => setSelectedProperty(prop)}
-                    onOpenChangePassword={() => setIsChangePasswordOpen(true)}
-                  />
+                  <>
+                    <AdminDashboard
+                      authToken={authToken}
+                      authUser={authUser}
+                      activeTenant={activeTenant}
+                      brandConfig={brandConfig}
+                      onBrandUpdated={setBrandConfig}
+                      onPublicCatalogUpdated={setProperties}
+                      onOpenPublishForm={() => setActiveTab('asesor')}
+                      onInspectProperty={(prop) => setSelectedProperty(prop)}
+                      onOpenChangePassword={() => setIsChangePasswordOpen(true)}
+                    />
+                    <BrokerDomainVerification
+                      authToken={authToken}
+                      authUser={authUser}
+                      brandConfig={brandConfig}
+                    />
+                  </>
                 )
               ) : (
                 <AuthGate
@@ -715,6 +793,7 @@ export default function App() {
                   tenantCreationEnabled={Boolean(
                     authStatus.tenantCreationEnabled
                   )}
+                  ssoEnabled={Boolean(authStatus.ssoEnabled)}
                   contactWhatsapp={brandConfig.contactWhatsapp}
                   sessionNotice={sessionNotice}
                   onAuthenticated={handleAuthenticated}
