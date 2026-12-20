@@ -289,6 +289,8 @@ No se incluyen secretos ni archivos `.env` en Git.
 
 ## 12. Licencia y entrega
 
+Estado consolidado y deuda: [docs/ESTADO-Y-DEUDA.md](docs/ESTADO-Y-DEUDA.md).
+
 El software se distribuye bajo licencia comercial privada (`UNLICENSED`). Los términos de servicio al cliente final se encuentran en `LICENCIA-Y-TERMINOS-MARCA-BLANCA.md`.
 
 Para continuidad técnica entre agentes, consultar `AGENTS.md`. Ese archivo
