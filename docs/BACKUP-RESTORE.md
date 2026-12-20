@@ -87,14 +87,15 @@ bun run backup:restore -- <archivo.zip> --confirm --target supabase
 
 ## 8. Verificación posterior
 
-El CLI informa cantidades tomadas del archivo restaurado; no consulta el destino para confirmar que esas cantidades quedaron efectivamente persistidas. La verificación posterior es manual:
+El CLI de restore informa cantidades tomadas del archivo, no consultadas del destino. Para comparar el backup con el destino después del restore, ejecutar:
 
-1. Comparar conteos de tenants, users, properties y `property_review` del archivo con el destino, teniendo en cuenta que Supabase es merge y puede conservar filas adicionales.
-2. Muestrear objetos de Storage en media y bóveda: verificar que existan y que sus rutas/contenido correspondan al backup.
-3. En el entorno restaurado, probar login con una cuenta de prueba.
-4. Leer una propiedad y consultar su historial de auditoría asociado.
+```bash
+bun run verify:restore -- <archivo.zip> --target local|supabase
+```
 
-Un script de verificación automática está planificado para 7b-2c, pero aún no está implementado; no asumir que existe ni que el CLI realiza estos controles.
+El verificador reporta PASS/FAIL por check y termina con código 1 si hay fallos. Comprueba la integridad del ZIP (hash de `database.json`, hash y tamaño de cada asset frente al manifest), conteos de tenants/users/properties/propertyReviews, integridad referencial dentro del backup y presencia, tamaño y SHA-256 de todos los assets en el destino. Para Supabase también verifica que existan los buckets configurados y sean privados; los objetos extra del destino se reportan como warnings no bloqueantes porque el restore hace merge. El hash se calcula para todos los assets, sin muestreo, por lo que backups grandes pueden tardar.
+
+El script no verifica login funcional ni RLS directamente; esos controles siguen siendo manuales. Después de verificar, probar login con una cuenta de prueba, leer una propiedad y consultar su historial en el entorno restaurado. En Supabase, revisar también por separado la configuración efectiva de acceso/RLS. El listado de Storage (`listBucketObjects`) está duplicado desde `scripts/backup.ts` para evitar acoplar el verificador al flujo de creación; queda como deuda menor de mantenimiento.
 
 ## 9. Cuándo no restaurar sobre producción
 

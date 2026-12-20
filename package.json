@@ -23,6 +23,7 @@
     "render:client": "bun run scripts/create-client-blueprint.ts",
     "backup:create": "bun run scripts/backup.ts",
     "backup:restore": "bun run scripts/restore.ts",
+    "verify:restore": "bun run scripts/verify-restore.ts",
     "check": "bun run lint && bun run test && bun run build"
   },
   "packageManager": "bun@1.4.4",
