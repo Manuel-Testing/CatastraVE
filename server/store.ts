@@ -1579,7 +1579,7 @@ export async function deleteProperty(id: string): Promise<Property | null> {
   idx.codesByTenant.get(removed.tenantId || DEFAULT_TENANT_ID)?.delete(removed.codigo);
   await persistMutation(
     state,
-    () => syncSupabasePropertyDelete(id),
+    () => syncSupabasePropertyDelete(id, removed.tenantId || DEFAULT_TENANT_ID),
     [{ id, tenantId: removed.tenantId || null }]
   );
   return removed;
@@ -1621,7 +1621,7 @@ export async function loadDemoProperties(
     state,
     async () => {
       if (staleDemoIds.length > 0) {
-        await syncSupabasePropertiesDeleteIds(staleDemoIds);
+        await syncSupabasePropertiesDeleteIds(new Map([[tenantId, staleDemoIds]]));
       }
       await syncSupabasePropertiesBulkUpsert(demoProps, tenantId);
     },
@@ -1654,7 +1654,7 @@ export async function clearDemoProperties(
   await persistMutation(
     state,
     removedIds.length > 0
-      ? () => syncSupabasePropertiesDeleteIds(removedIds)
+      ? () => syncSupabasePropertiesDeleteIds(new Map([[tenantId, removedIds]]))
       : undefined,
     removedIds.map((id) => ({ id, tenantId }))
   );

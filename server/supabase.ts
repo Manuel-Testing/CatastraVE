@@ -523,14 +523,25 @@ export async function syncSupabaseUserUpsert(user: StoredUser): Promise<void> {
 
 export async function syncSupabasePropertyUpsert(
   prop: Property,
-  fallbackTenantId: string
+  tenantId: string
 ): Promise<void> {
   const client = getSupabaseAdmin();
   if (!client) throw new Error('Cliente Supabase no inicializado');
-  const { error } = await client
+  const row = mapPropertyToRow(prop, tenantId);
+  if (row.tenant_id !== tenantId) {
+    throw new Error(`Supabase properties tenant mismatch: id=${row.id}`);
+  }
+  const { data, error } = await client
     .from('properties')
-    .upsert(mapPropertyToRow(prop, fallbackTenantId), { onConflict: 'id' });
+    .update(row)
+    .eq('id', row.id)
+    .eq('tenant_id', tenantId)
+    .select('id');
   if (error) throw new Error(`Supabase properties upsert: ${error.message}`);
+  if ((data ?? []).length > 0) return;
+
+  const { error: insertError } = await client.from('properties').insert(row);
+  if (insertError) throw new Error(`Supabase properties upsert: ${insertError.message}`);
 }
 
 export async function syncSupabasePropertiesBulkUpsert(
@@ -539,19 +550,48 @@ export async function syncSupabasePropertiesBulkUpsert(
 ): Promise<void> {
   const client = getSupabaseAdmin();
   if (!client || props.length === 0) return;
-  const { error } = await client
-    .from('properties')
-    .upsert(
-      props.map((p) => mapPropertyToRow(p, fallbackTenantId)),
-      { onConflict: 'id' }
-    );
-  if (error) throw new Error(`Supabase properties bulk upsert: ${error.message}`);
+
+  const rowsByTenant = new Map<string, PropertyRow[]>();
+  for (const prop of props) {
+    const row = mapPropertyToRow(prop, fallbackTenantId);
+    const tenantId = row.tenant_id || fallbackTenantId;
+    const rows = rowsByTenant.get(tenantId) ?? [];
+    rows.push(row);
+    rowsByTenant.set(tenantId, rows);
+  }
+
+  for (const [tenantId, rows] of rowsByTenant) {
+    // PostgREST UPDATE accepts one values object, not a per-row array. Keep each
+    // payload intact and tenant-scope every update, then insert missing rows together.
+    const missingRows: PropertyRow[] = [];
+    for (const row of rows) {
+      const { data, error } = await client
+        .from('properties')
+        .update(row)
+        .eq('id', row.id)
+        .eq('tenant_id', tenantId)
+        .select('id');
+      if (error) throw new Error(`Supabase properties bulk upsert: ${error.message}`);
+      if ((data ?? []).length === 0) missingRows.push(row);
+    }
+    if (missingRows.length > 0) {
+      const { error: insertError } = await client.from('properties').insert(missingRows);
+      if (insertError) throw new Error(`Supabase properties bulk upsert: ${insertError.message}`);
+    }
+  }
 }
 
-export async function syncSupabasePropertyDelete(id: string): Promise<void> {
+export async function syncSupabasePropertyDelete(
+  id: string,
+  tenantId: string
+): Promise<void> {
   const client = getSupabaseAdmin();
   if (!client) throw new Error('Cliente Supabase no inicializado');
-  const { error } = await client.from('properties').delete().eq('id', id);
+  const { error } = await client
+    .from('properties')
+    .delete()
+    .eq('id', id)
+    .eq('tenant_id', tenantId);
   if (error) throw new Error(`Supabase property delete: ${error.message}`);
 }
 
@@ -560,11 +600,20 @@ export interface PendingSupabaseDelete {
   tenantId: string | null;
 }
 
-export async function syncSupabasePropertiesDeleteIds(ids: string[]): Promise<void> {
+export async function syncSupabasePropertiesDeleteIds(
+  deletionsByTenant: Map<string, string[]>
+): Promise<void> {
   const client = getSupabaseAdmin();
-  if (!client || ids.length === 0) return;
-  const { error } = await client.from('properties').delete().in('id', ids);
-  if (error) throw new Error(`Supabase properties delete: ${error.message}`);
+  if (!client || deletionsByTenant.size === 0) return;
+  for (const [tenantId, ids] of deletionsByTenant) {
+    if (ids.length === 0) continue;
+    const { error } = await client
+      .from('properties')
+      .delete()
+      .in('id', ids)
+      .eq('tenant_id', tenantId);
+    if (error) throw new Error(`Supabase properties delete: ${error.message}`);
+  }
 }
 
 export async function syncAllToSupabase(state: {
@@ -612,7 +661,14 @@ export async function syncAllToSupabase(state: {
   }
 
   if (validEntries.length > 0) {
-    await syncSupabasePropertiesDeleteIds(validEntries.map((entry) => entry.id));
+    const deletionsByTenant = new Map<string, string[]>();
+    for (const entry of validEntries) {
+      const tenantId = entry.tenantId!;
+      const ids = deletionsByTenant.get(tenantId) ?? [];
+      ids.push(entry.id);
+      deletionsByTenant.set(tenantId, ids);
+    }
+    await syncSupabasePropertiesDeleteIds(deletionsByTenant);
   }
 
   // Only clear after all sync work, including valid remote deletes, succeeds.

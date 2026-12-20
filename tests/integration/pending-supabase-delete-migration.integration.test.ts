@@ -21,6 +21,9 @@ vi.mock('@supabase/supabase-js', () => ({
       updateBucket: vi.fn(async () => ({ error: null })),
     },
     from(table: keyof typeof remote.tables) {
+      let action = 'select';
+      const ids: string[] = [];
+      let tenantFilter: string | null = null;
       const builder = {
         select: vi.fn(() => builder),
         order: vi.fn(() => builder),
@@ -35,23 +38,24 @@ vi.mock('@supabase/supabase-js', () => ({
           ];
           return { error: null };
         }),
-        delete: vi.fn(() => builder),
-        eq: vi.fn((_column: string, id: string) => {
-          remote.deletedIds.push(id);
-          remote.tables.properties = remote.tables.properties.filter(
-            (row) => (row as { id: string }).id !== id
-          );
-          return Promise.resolve({ error: null });
+        delete: vi.fn(() => { action = 'delete'; return builder; }),
+        eq: vi.fn((column: string, value: string) => {
+          if (column === 'id') ids.push(value);
+          if (column === 'tenant_id') tenantFilter = value;
+          return builder;
         }),
-        in: vi.fn((_column: string, ids: string[]) => {
-          remote.deletedIds.push(...ids);
-          remote.tables.properties = remote.tables.properties.filter(
-            (row) => !ids.includes((row as { id: string }).id)
-          );
-          return Promise.resolve({ error: null });
+        in: vi.fn((column: string, values: string[]) => {
+          if (column === 'id') ids.push(...values);
+          return builder;
         }),
         then(resolve: (value: unknown) => unknown, reject?: (reason: unknown) => unknown) {
-          return Promise.resolve({ data: remote.tables[table], error: null }).then(resolve, reject);
+          if (action !== 'delete') return Promise.resolve({ data: remote.tables[table], error: null }).then(resolve, reject);
+          remote.deletedIds.push(...ids);
+          remote.tables.properties = remote.tables.properties.filter((row) => {
+            const item = row as { id: string; tenant_id: string };
+            return !ids.includes(item.id) || (tenantFilter !== null && item.tenant_id !== tenantFilter);
+          });
+          return Promise.resolve({ data: null, error: null }).then(resolve, reject);
         },
       };
       return builder;
