@@ -395,6 +395,8 @@ El dominio temporal `onrender.com` sirve para validación; la entrega comercial 
 
 ## 12. Backups y recuperación
 
+Runbook integral: [Backup y restore](BACKUP-RESTORE.md).
+
 ### Responsabilidad por tipo de dato
 
 | Dato | Copia principal | Copia externa |

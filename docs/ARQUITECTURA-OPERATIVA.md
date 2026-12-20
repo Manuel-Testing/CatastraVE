@@ -166,6 +166,8 @@ No se deben enviar secretos, URLs privadas con credenciales ni detalles de prope
 
 ## 7. Backup y restore
 
+Runbook integral: [Backup y restore](BACKUP-RESTORE.md).
+
 ### Contenido
 
 El ZIP contiene:

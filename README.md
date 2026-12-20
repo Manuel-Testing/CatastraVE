@@ -235,6 +235,8 @@ La guía completa de alta, costos, onboarding, rollback y operación está en:
 
 ## 9. Backups y restauración
 
+Runbook integral: [Backup y restore](docs/BACKUP-RESTORE.md).
+
 Los comandos de backup incluyen:
 
 - filas de tenants, usuarios y propiedades;
