@@ -12,12 +12,17 @@ import type {
   CommercialMode,
   Operacion,
   Property,
+  PropertyReview,
+  RecordPropertyReviewInput,
+  EstadoAuditoria,
   UserRole,
 } from '../src/types/property';
 import { DATA_DIR, STORE_PATH, getCityCodePrefix } from './config';
 import { serverEnv } from './env';
 import { persistDataUriImageIfNeeded } from './media';
 import {
+  createPropertyReview,
+  deletePropertyReviewById,
   fetchAllFromSupabase,
   getSupabaseConfigDiagnostic,
   isSupabaseEnabled,
@@ -48,6 +53,7 @@ interface PersistedState {
   tenants: TenantRecord[];
   users: StoredUser[];
   properties: Property[];
+  propertyReviews?: PropertyReview[];
   /** Local write-ahead marker used to replay durable changes after a remote outage. */
   pendingSupabaseSync?: boolean;
   /**
@@ -588,6 +594,7 @@ function normalizeRemoteState(remote: {
   tenants: TenantRecord[];
   users: StoredUser[];
   properties: Property[];
+  propertyReviews?: PropertyReview[];
 }): PersistedState {
   const tenants = remote.tenants.length > 0 ? [...remote.tenants] : [];
   for (let i = 0; i < tenants.length; i++) {
@@ -623,6 +630,7 @@ function normalizeRemoteState(remote: {
     tenants,
     users: remote.users,
     properties,
+    propertyReviews: remote.propertyReviews ?? [],
     pendingSupabaseSync: false,
     pendingSupabaseDeletes: [],
   };
@@ -885,6 +893,7 @@ function loadState(): { state: PersistedState; idx: StoreIndexes } {
         tenants: rawTenants,
         users: normalizedUsers,
         properties: migratedProps,
+        propertyReviews: Array.isArray(parsed.propertyReviews) ? parsed.propertyReviews : [],
         pendingSupabaseSync: parsed.pendingSupabaseSync === true,
         pendingSupabaseDeletes: normalizedPendingDeletes.entries,
       };
@@ -906,6 +915,7 @@ function loadState(): { state: PersistedState; idx: StoreIndexes } {
     tenants: [buildDefaultTenant()],
     users: [],
     properties: [],
+    propertyReviews: [],
   };
   const built = rebuildIndexes(memoryState);
   flushStoreSync();
@@ -1568,6 +1578,111 @@ export async function updateProperty(
     syncSupabasePropertyUpsert(updated, updated.tenantId || DEFAULT_TENANT_ID)
   );
   return updated;
+}
+
+export function getPropertyReviewsForProperty(
+  propertyId: string,
+  tenantId: string
+): PropertyReview[] {
+  return (loadState().state.propertyReviews ?? [])
+    .filter((review) => review.propertyId === propertyId && review.tenantId === tenantId)
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+}
+
+export async function appendPropertyReview(
+  input: RecordPropertyReviewInput & { id: string }
+): Promise<PropertyReview> {
+  const state = loadState().state;
+  let event: PropertyReview;
+  if (activeStorageMode === 'supabase') {
+    event = await createPropertyReview(input);
+  } else {
+    event = {
+      id: input.id,
+      tenantId: input.tenantId,
+      propertyId: input.propertyId,
+      decision: input.decision,
+      notes: input.notes ?? null,
+      reviewerId: input.reviewerId,
+      reviewerName: input.reviewerName,
+      createdAt: new Date().toISOString(),
+    };
+  }
+
+  state.propertyReviews ??= [];
+  state.propertyReviews.push(event);
+  try {
+    await persistLocalState(state);
+  } catch (error) {
+    state.propertyReviews = state.propertyReviews.filter((review) => review.id !== event.id);
+    if (activeStorageMode === 'supabase') {
+      try {
+        await deletePropertyReviewById(event.id, input.tenantId);
+      } catch (compensationError) {
+        console.error('[property-review-compensate] No se pudo retirar evento tras fallo local:', compensationError);
+      }
+    }
+    throw error;
+  }
+  return event;
+}
+
+export async function recordPropertyAudit(input: {
+  propertyId: string;
+  tenantId: string;
+  decision: EstadoAuditoria;
+  notes?: string | null;
+  reviewerId: string;
+  reviewerName: string;
+  snapshotUpdates: Partial<Property>;
+}): Promise<{ event: PropertyReview; property: Property }> {
+  const { propertyId, tenantId } = input;
+  const current = findPropertyById(propertyId);
+  if (!current) throw new Error(`Property review target not found: ${propertyId}`);
+  if ((current.tenantId || DEFAULT_TENANT_ID) !== tenantId) {
+    throw new Error(`Property review tenant mismatch: propertyId=${propertyId}`);
+  }
+  if (!['sin_auditar', 'aprobada', 'observaciones'].includes(input.decision)) {
+    throw new Error(`Invalid property review decision: ${String(input.decision)}`);
+  }
+
+  const event = await appendPropertyReview({
+    id: `rev-${crypto.randomUUID()}`,
+    propertyId,
+    tenantId,
+    decision: input.decision,
+    notes: input.notes ?? null,
+    reviewerId: input.reviewerId,
+    reviewerName: input.reviewerName,
+  });
+
+  try {
+    const updated = await updateProperty(propertyId, input.snapshotUpdates);
+    if (!updated) throw new Error(`Property review target disappeared: ${propertyId}`);
+    return { event, property: updated };
+  } catch (originalError) {
+    const state = loadState().state;
+    const propertyIndex = state.properties.findIndex((property) => property.id === propertyId);
+    if (propertyIndex >= 0) {
+      state.properties[propertyIndex] = current;
+      indexes?.propertiesById.set(propertyId, current);
+    }
+    state.propertyReviews = (state.propertyReviews ?? []).filter((review) => review.id !== event.id);
+
+    if (activeStorageMode === 'supabase') {
+      try {
+        await deletePropertyReviewById(event.id, tenantId);
+      } catch (compensationError) {
+        console.error('[property-review-compensate] No se pudo borrar evento de auditoría:', compensationError);
+      }
+    }
+    try {
+      await persistLocalState(state);
+    } catch (compensationError) {
+      console.error('[property-review-compensate] No se pudo persistir compensación local:', compensationError);
+    }
+    throw originalError;
+  }
 }
 
 export async function deleteProperty(id: string): Promise<Property | null> {

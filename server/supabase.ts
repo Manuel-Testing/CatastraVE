@@ -8,6 +8,8 @@ import type {
   EstadoPublicacion,
   Operacion,
   Property,
+  PropertyReview,
+  RecordPropertyReviewInput,
   RecaudoDocumento,
   ServiciosGarantizados,
   TipoInmueble,
@@ -143,6 +145,17 @@ interface UserRow {
   recovery_code_expires_at?: number | string | null;
   active?: boolean | null;
   created_at?: string | null;
+}
+
+interface PropertyReviewRow {
+  id: string;
+  tenant_id: string;
+  property_id: string;
+  decision: string;
+  notes: string | null;
+  reviewer_id: string;
+  reviewer_name: string;
+  created_at: string;
 }
 
 interface PropertyRow {
@@ -394,22 +407,25 @@ export async function fetchAllFromSupabase(
   tenants: TenantRecord[];
   users: StoredUser[];
   properties: Property[];
+  propertyReviews: PropertyReview[];
 } | null> {
   const client = getSupabaseAdmin();
   if (!client) return null;
 
   await ensureSupabaseBuckets();
 
-  const [tenants, users, properties] = await Promise.all([
+  const [tenants, users, properties, propertyReviews] = await Promise.all([
     fetchAllRows<TenantRow>(client, 'tenants', 'created_at', true),
     fetchAllRows<UserRow>(client, 'users', 'created_at', false),
     fetchAllRows<PropertyRow>(client, 'properties', 'created_at', false),
+    fetchAllRows<PropertyReviewRow>(client, 'property_review', 'created_at', false),
   ]);
 
   return {
     tenants: tenants.map((row) => mapRowToTenant(row, defaultBrand)),
     users: users.map(mapRowToUser),
     properties: properties.map(mapRowToProperty),
+    propertyReviews: propertyReviews.map(mapPropertyReviewRow),
   };
 }
 
@@ -417,7 +433,7 @@ const SUPABASE_PAGE_SIZE = 1000;
 
 async function fetchAllRows<T>(
   client: SupabaseClient,
-  table: 'tenants' | 'users' | 'properties',
+  table: 'tenants' | 'users' | 'properties' | 'property_review',
   orderColumn: 'created_at',
   ascending: boolean
 ): Promise<T[]> {
@@ -521,6 +537,74 @@ export async function syncSupabaseUserUpsert(user: StoredUser): Promise<void> {
   if (error) throw new Error(`Supabase users upsert: ${error.message}`);
 }
 
+function mapPropertyReviewRow(row: PropertyReviewRow): PropertyReview {
+  return {
+    id: row.id,
+    tenantId: row.tenant_id,
+    propertyId: row.property_id,
+    decision: row.decision as PropertyReview['decision'],
+    notes: row.notes,
+    reviewerId: row.reviewer_id,
+    reviewerName: row.reviewer_name,
+    createdAt: row.created_at,
+  };
+}
+
+export async function createPropertyReview(
+  input: RecordPropertyReviewInput & { id: string }
+): Promise<PropertyReview> {
+  const client = getSupabaseAdmin();
+  if (!client) throw new Error('Cliente Supabase no inicializado');
+  const row = {
+    id: input.id,
+    tenant_id: input.tenantId,
+    property_id: input.propertyId,
+    decision: input.decision,
+    notes: input.notes ?? null,
+    reviewer_id: input.reviewerId,
+    reviewer_name: input.reviewerName,
+  };
+  const { data, error } = await client
+    .from('property_review')
+    .insert(row)
+    .select('*')
+    .single();
+  if (error || !data) {
+    throw new Error(`Supabase property_review insert: ${error?.message ?? 'fila creada no devuelta'}`);
+  }
+  return mapPropertyReviewRow(data as PropertyReviewRow);
+}
+
+export async function getPropertyReviewsByProperty(
+  propertyId: string,
+  tenantId: string
+): Promise<PropertyReview[]> {
+  const client = getSupabaseAdmin();
+  if (!client) throw new Error('Cliente Supabase no inicializado');
+  const { data, error } = await client
+    .from('property_review')
+    .select('*')
+    .eq('property_id', propertyId)
+    .eq('tenant_id', tenantId)
+    .order('created_at', { ascending: false });
+  if (error) throw new Error(`Supabase property_review select: ${error.message}`);
+  return ((data ?? []) as PropertyReviewRow[]).map(mapPropertyReviewRow);
+}
+
+export async function deletePropertyReviewById(
+  id: string,
+  tenantId: string
+): Promise<void> {
+  const client = getSupabaseAdmin();
+  if (!client) throw new Error('Cliente Supabase no inicializado');
+  const { error } = await client
+    .from('property_review')
+    .delete()
+    .eq('id', id)
+    .eq('tenant_id', tenantId);
+  if (error) throw new Error(`Supabase property_review compensation: ${error.message}`);
+}
+
 export async function syncSupabasePropertyUpsert(
   prop: Property,
   tenantId: string
@@ -620,6 +704,7 @@ export async function syncAllToSupabase(state: {
   tenants: TenantRecord[];
   users: StoredUser[];
   properties: Property[];
+  propertyReviews?: PropertyReview[];
   pendingSupabaseDeletes?: PendingSupabaseDelete[];
 }): Promise<void> {
   const client = getSupabaseAdmin();
@@ -641,6 +726,20 @@ export async function syncAllToSupabase(state: {
   }
   for (const [tenantId, properties] of propertiesByTenant) {
     await syncSupabasePropertiesBulkUpsert(properties, tenantId);
+  }
+
+  for (const review of state.propertyReviews ?? []) {
+    const { error } = await client.from('property_review').upsert({
+      id: review.id,
+      tenant_id: review.tenantId,
+      property_id: review.propertyId,
+      decision: review.decision,
+      notes: review.notes,
+      reviewer_id: review.reviewerId,
+      reviewer_name: review.reviewerName,
+      created_at: review.createdAt,
+    }, { onConflict: 'id' });
+    if (error) throw new Error(`Supabase property_review sync: ${error.message}`);
   }
 
   const pendingDeletes = state.pendingSupabaseDeletes ?? [];

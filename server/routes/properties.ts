@@ -53,6 +53,7 @@ import {
   getBrandConfig,
   getPublicProperties,
   queryPublicProperties,
+  recordPropertyAudit,
   resolveTenantForRequest,
   updateProperty,
 } from '../store';
@@ -853,9 +854,17 @@ propertiesRouter.post(
       }
     }
 
-    const updated = await updateProperty(id, patch);
+    const recorded = await recordPropertyAudit({
+      propertyId: id,
+      tenantId: user.tenantId,
+      decision: estadoAuditoria,
+      notes: observaciones || null,
+      reviewerId: user.sub,
+      reviewerName: user.name,
+      snapshotUpdates: patch,
+    });
     res.json({
-      property: updated,
+      property: recorded.property,
       publicProperties: getPublicProperties(user.tenantId),
     });
   })

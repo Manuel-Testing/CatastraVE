@@ -47,6 +47,7 @@ const {
   findPropertyById,
   findUserByEmail,
   getAllProperties,
+  getPropertyReviewsForProperty,
   flushStoreSync,
   getAllReferencedMediaUrls,
   initStore,
@@ -379,6 +380,49 @@ describe('property creation, review and publication', () => {
       });
     expect(audit.status).toBe(200);
     expect(audit.body.property.estadoPublicacion).toBe('publicada');
+    expect(audit.body.property.auditoriaBroker).toMatchObject({
+      estadoAuditoria: 'aprobada',
+      observaciones: 'Auditoría válida para la prueba de integración.',
+      auditadoPor: 'Broker Integración',
+    });
+    const approvedHistory = getPropertyReviewsForProperty(propertyId, audit.body.property.tenantId);
+    expect(approvedHistory).toHaveLength(1);
+    expect(approvedHistory[0]).toMatchObject({
+      id: expect.stringMatching(/^rev-/),
+      decision: 'aprobada',
+      reviewerId: expect.any(String),
+      reviewerName: 'Broker Integración',
+    });
+
+    const reviewPropertyId = `prop-review-${crypto.randomUUID()}`;
+    const reviewProperty = {
+      ...propertyTemplate!,
+      id: reviewPropertyId,
+      codigo: `REV-${crypto.randomUUID().slice(0, 8)}`,
+      documentosVerificados: false,
+      auditoriaBroker: {
+        estadoAuditoria: 'sin_auditar' as const,
+        observaciones: '',
+        auditadoPor: '',
+        fechaUltimaAuditoria: '',
+      },
+    };
+    await addProperty(reviewProperty);
+    const reviewApproval = await request(app)
+      .post(`/api/properties/${reviewPropertyId}/audit`)
+      .set(...bearer(brokerToken))
+      .send({ estadoAuditoria: 'aprobada', observaciones: 'Aprobación para historial.' });
+    expect(reviewApproval.status).toBe(200);
+    const observationAudit = await request(app)
+      .post(`/api/properties/${reviewPropertyId}/audit`)
+      .set(...bearer(brokerToken))
+      .send({ estadoAuditoria: 'observaciones', observaciones: 'Revisar documento adicional.' });
+    expect(observationAudit.status).toBe(200);
+    const reviewHistory = getPropertyReviewsForProperty(reviewPropertyId, reviewProperty.tenantId!);
+    expect(reviewHistory).toHaveLength(2);
+    expect(reviewHistory.map((event) => event.decision).sort()).toEqual(['aprobada', 'observaciones']);
+    expect(reviewHistory[0].createdAt >= reviewHistory[1].createdAt).toBe(true);
+    expect(getPropertyReviewsForProperty(reviewPropertyId, 'another-tenant')).toEqual([]);
 
     const publicCatalog = await request(app).get('/api/properties');
     const published = publicCatalog.body.properties.find(
@@ -613,6 +657,12 @@ describe('property creation, review and publication', () => {
       .set(...bearer(brokerToken))
       .send({ estadoAuditoria: 'aprobada' });
     expect(missingAudit.status).toBe(404);
+
+    const advisorAudit = await request(app)
+      .post(`/api/properties/${propertyId}/audit`)
+      .set(...bearer(advisorToken))
+      .send({ estadoAuditoria: 'aprobada' });
+    expect(advisorAudit.status).toBe(403);
 
     const observedWithoutApproval = await request(app)
       .post(`/api/properties/${propertyId}/audit`)
