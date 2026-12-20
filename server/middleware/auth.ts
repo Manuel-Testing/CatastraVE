@@ -4,7 +4,8 @@ import {
   verifySessionToken,
   type SessionPayload,
 } from '../security';
-import { findTenantById, findUserById } from '../store';
+import { serverEnv } from '../env';
+import { findTenantById, findUserById, resolveTenantForRequest } from '../store';
 
 export interface AuthenticatedRequest extends Request {
   authUser?: SessionPayload;
@@ -81,6 +82,27 @@ export function requireAuth(
     return;
   }
 
+  const tenantQuery =
+    typeof req.query.oficina === 'string'
+      ? req.query.oficina
+      : typeof req.query.tenant === 'string'
+        ? req.query.tenant
+        : undefined;
+  const requestTenant = resolveTenantForRequest(
+    tenantQuery,
+    req.hostname,
+    serverEnv.allowTenantQuerySelector,
+    serverEnv.tenantBaseDomain
+  );
+  if (!requestTenant) {
+    res.status(421).json({ error: 'Host de agencia no autorizado.' });
+    return;
+  }
+  if (requestTenant.id !== tenant.id) {
+    res.status(403).json({ error: 'La sesión no pertenece a esta agencia.' });
+    return;
+  }
+
   const passwordChangeAllowed = new Set([
     '/api/auth/me',
     '/api/auth/change-password',
@@ -153,10 +175,22 @@ export function globalErrorHandler(
     return;
   }
 
-  const errObj = err as { type?: string; status?: number; message?: string };
+  const errObj = err as { type?: string; status?: number; message?: string; code?: string };
+
+  if (errObj?.code === 'TENANT_QUERY_SELECTOR_MISMATCH') {
+    res.status(403).json({ error: 'El tenant solicitado no coincide con el host de la agencia.' });
+    return;
+  }
 
   if (errObj?.type === 'entity.parse.failed') {
     res.status(400).json({ error: 'El cuerpo JSON enviado no es válido.' });
+    return;
+  }
+
+  if (errObj?.code === 'MEDIA_STORAGE_UNAVAILABLE') {
+    res.status(503).json({
+      error: 'No se pudo guardar la imagen. Intenta nuevamente más tarde.',
+    });
     return;
   }
 

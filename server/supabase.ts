@@ -78,9 +78,15 @@ export async function ensureSupabaseBuckets(): Promise<void> {
     const names = new Set((existing ?? []).map((b) => b.id || b.name));
     if (!names.has(SUPABASE_MEDIA_BUCKET)) {
       await client.storage.createBucket(SUPABASE_MEDIA_BUCKET, {
-        public: true,
+        public: false,
         fileSizeLimit: 4 * 1024 * 1024,
       });
+    } else if (typeof client.storage.updateBucket === 'function') {
+      const { error } = await client.storage.updateBucket(SUPABASE_MEDIA_BUCKET, {
+        public: false,
+        fileSizeLimit: 4 * 1024 * 1024,
+      });
+      if (error) throw error;
     }
     if (!names.has(SUPABASE_VAULT_BUCKET)) {
       await client.storage.createBucket(SUPABASE_VAULT_BUCKET, {
@@ -106,6 +112,8 @@ interface TenantRow {
   auto_approve_advisors?: boolean | null;
   contact_whatsapp?: string | null;
   custom_domain?: string | null;
+  custom_domain_verified?: boolean | null;
+  custom_domain_verification_token_hash?: string | null;
   logo_url?: string | null;
   primary_color?: string | null;
   accent_color?: string | null;
@@ -177,6 +185,8 @@ export function mapRowToTenant(
     id: row.id,
     slug: row.slug,
     active: row.active ?? true,
+    customDomainVerified: row.custom_domain_verified ?? false,
+    customDomainVerificationTokenHash: row.custom_domain_verification_token_hash ?? undefined,
     createdAt: row.created_at || new Date().toISOString(),
     brandConfig: {
       ...defaults,
@@ -218,6 +228,8 @@ export function mapTenantToRow(tenant: TenantRecord): TenantRow {
     auto_approve_advisors: Boolean(cfg.autoApproveAdvisors),
     contact_whatsapp: cfg.contactWhatsapp || '',
     custom_domain: cfg.customDomain ?? '',
+    custom_domain_verified: Boolean(tenant.customDomainVerified),
+    custom_domain_verification_token_hash: tenant.customDomainVerificationTokenHash ?? null,
     logo_url: cfg.logoUrl ?? '',
     primary_color: cfg.primaryColor || '#0A192F',
     accent_color: cfg.accentColor || '#059669',
@@ -433,6 +445,62 @@ async function fetchAllRows<T>(
   return rows;
 }
 
+export interface TenantSsoGrantInput {
+  grantHash: string;
+  tenantId: string;
+  userId: string;
+  targetHost: string;
+  stateHash: string;
+  tokenVersion: number;
+  expiresAt: string;
+}
+
+export interface TenantSsoGrantResult {
+  tenant_id: string;
+  user_id: string;
+  token_version: number;
+}
+
+export async function createTenantSsoGrant(
+  grant: TenantSsoGrantInput
+): Promise<void> {
+  const client = getSupabaseAdmin();
+  if (!client) throw new Error('Supabase es obligatorio para grants SSO.');
+  const { error: purgeError } = await client.rpc('purge_expired_tenant_sso_grants');
+  if (purgeError) throw new Error(`Supabase SSO grant purge: ${purgeError.message}`);
+  const { error } = await client.from('tenant_sso_grants').insert({
+    grant_hash: grant.grantHash,
+    tenant_id: grant.tenantId,
+    user_id: grant.userId,
+    target_host: grant.targetHost,
+    state_hash: grant.stateHash,
+    token_version: grant.tokenVersion,
+    expires_at: grant.expiresAt,
+  });
+  if (error) throw new Error(`Supabase SSO grant insert: ${error.message}`);
+}
+
+export async function consumeTenantSsoGrant(input: {
+  grantHash: string;
+  tenantId: string;
+  targetHost: string;
+  stateHash: string;
+}): Promise<TenantSsoGrantResult | null> {
+  const client = getSupabaseAdmin();
+  if (!client) throw new Error('Supabase es obligatorio para grants SSO.');
+  const { data, error } = await client.rpc('consume_tenant_sso_grant', {
+    p_grant_hash: input.grantHash,
+    p_tenant_id: input.tenantId,
+    p_target_host: input.targetHost,
+    p_state_hash: input.stateHash,
+  });
+  if (error) throw new Error(`Supabase SSO grant consume: ${error.message}`);
+  const result = Array.isArray(data) ? data[0] : null;
+  return result && typeof result === 'object'
+    ? (result as TenantSsoGrantResult)
+    : null;
+}
+
 export async function syncSupabaseTenantUpsert(
   tenant: TenantRecord
 ): Promise<void> {
@@ -487,6 +555,11 @@ export async function syncSupabasePropertyDelete(id: string): Promise<void> {
   if (error) throw new Error(`Supabase property delete: ${error.message}`);
 }
 
+export interface PendingSupabaseDelete {
+  id: string;
+  tenantId: string | null;
+}
+
 export async function syncSupabasePropertiesDeleteIds(ids: string[]): Promise<void> {
   const client = getSupabaseAdmin();
   if (!client || ids.length === 0) return;
@@ -498,7 +571,7 @@ export async function syncAllToSupabase(state: {
   tenants: TenantRecord[];
   users: StoredUser[];
   properties: Property[];
-  pendingSupabaseDeletes?: string[];
+  pendingSupabaseDeletes?: PendingSupabaseDelete[];
 }): Promise<void> {
   const client = getSupabaseAdmin();
   if (!client) throw new Error('Cliente Supabase no inicializado');
@@ -521,8 +594,27 @@ export async function syncAllToSupabase(state: {
     await syncSupabasePropertiesBulkUpsert(properties, tenantId);
   }
 
-  const pendingDeletes = [...new Set(state.pendingSupabaseDeletes ?? [])];
-  if (pendingDeletes.length > 0) {
-    await syncSupabasePropertiesDeleteIds(pendingDeletes);
+  const pendingDeletes = state.pendingSupabaseDeletes ?? [];
+  const knownTenantIds = new Set(state.tenants.map((tenant) => tenant.id));
+  const validEntries = pendingDeletes.filter(
+    (entry) => typeof entry.tenantId === 'string' && knownTenantIds.has(entry.tenantId)
+  );
+  const legacyEntries = pendingDeletes.filter((entry) => entry.tenantId === null);
+  const unknownEntries = pendingDeletes.filter(
+    (entry) => typeof entry.tenantId === 'string' && !knownTenantIds.has(entry.tenantId)
+  );
+
+  for (const entry of legacyEntries) {
+    console.warn(`[Storage] Borrado legacy sin tenant, omitido: id=${entry.id}`);
   }
+  for (const entry of unknownEntries) {
+    console.warn(`[Storage] Borrado omitido: reason=unknown tenant id=${entry.id} tenantId=${entry.tenantId}`);
+  }
+
+  if (validEntries.length > 0) {
+    await syncSupabasePropertiesDeleteIds(validEntries.map((entry) => entry.id));
+  }
+
+  // Only clear after all sync work, including valid remote deletes, succeeds.
+  state.pendingSupabaseDeletes = [];
 }

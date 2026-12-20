@@ -28,11 +28,11 @@ import {
   syncSupabasePropertyUpsert,
   syncSupabaseTenantUpsert,
   syncSupabaseUserUpsert,
+  type PendingSupabaseDelete,
 } from './supabase';
 import type {
   CreateTenantWithBrokerInput,
   CreateUserInput,
-  DataRepository,
   StoredUser,
   TenantMigrationSnapshot,
   TenantRecord,
@@ -50,8 +50,12 @@ interface PersistedState {
   properties: Property[];
   /** Local write-ahead marker used to replay durable changes after a remote outage. */
   pendingSupabaseSync?: boolean;
-  /** Property tombstones that must be applied to Supabase during reconciliation. */
-  pendingSupabaseDeletes?: string[];
+  /**
+   * Property tombstones queued for Supabase. Legacy entries in .data/store.json
+   * are converted to { id, tenantId: null } in loadState, omitted and removed
+   * at the next syncAllToSupabase; they are never retried or assigned a default tenant.
+   */
+  pendingSupabaseDeletes?: PendingSupabaseDelete[];
   // Legacy v2 field tolerated during migration
   brandConfig?: BrandConfig;
 }
@@ -467,7 +471,7 @@ async function persistLocalState(state: PersistedState): Promise<void> {
 async function persistMutation(
   state: PersistedState,
   remoteTask?: () => Promise<void>,
-  pendingDeleteIds?: string[]
+  pendingDeletes?: PendingSupabaseDelete[]
 ): Promise<void> {
   memoryState = state;
 
@@ -477,20 +481,24 @@ async function persistMutation(
   }
 
   state.pendingSupabaseSync = true;
-  if (pendingDeleteIds && pendingDeleteIds.length > 0) {
-    state.pendingSupabaseDeletes = [
-      ...new Set([...(state.pendingSupabaseDeletes ?? []), ...pendingDeleteIds]),
-    ];
+  if (pendingDeletes && pendingDeletes.length > 0) {
+    const queued = state.pendingSupabaseDeletes ?? [];
+    for (const entry of pendingDeletes) {
+      if (!queued.some((item) => item.id === entry.id && item.tenantId === entry.tenantId)) {
+        queued.push(entry);
+      }
+    }
+    state.pendingSupabaseDeletes = queued;
   }
   await persistLocalState(state);
 
   try {
     await runSupabaseTask(remoteTask);
     state.pendingSupabaseSync = false;
-    if (pendingDeleteIds && pendingDeleteIds.length > 0) {
-      const completedDeletes = new Set(pendingDeleteIds);
+    if (pendingDeletes && pendingDeletes.length > 0) {
+      const completedIds = new Set(pendingDeletes.map((entry) => entry.id));
       state.pendingSupabaseDeletes = (state.pendingSupabaseDeletes ?? []).filter(
-        (id) => !completedDeletes.has(id)
+        (entry) => !completedIds.has(entry.id) || entry.tenantId === null
       );
     }
     await persistLocalState(state);
@@ -652,7 +660,11 @@ function scheduleSupabaseRetry(): void {
   retryTimer.unref();
 }
 
-async function attemptSupabaseRecovery(): Promise<void> {
+export async function attemptSupabaseRecovery(): Promise<void> {
+  if (retryTimer) {
+    clearTimeout(retryTimer);
+    retryTimer = null;
+  }
   if (!isSupabaseEnabled() || !memoryState) return;
   const local = memoryState;
   try {
@@ -763,6 +775,47 @@ function buildDefaultTenant(legacyBrand?: BrandConfig): TenantRecord {
   };
 }
 
+function normalizePendingDeletes(raw: unknown): {
+  entries: PendingSupabaseDelete[];
+  legacyCount: number;
+  discardedCount: number;
+  changed: boolean;
+} {
+  if (!Array.isArray(raw)) {
+    return { entries: [], legacyCount: 0, discardedCount: 0, changed: raw !== undefined };
+  }
+
+  const entries: PendingSupabaseDelete[] = [];
+  let legacyCount = 0;
+  let discardedCount = 0;
+  for (const item of raw as unknown[]) {
+    if (typeof item === 'string') {
+      entries.push({ id: item, tenantId: null });
+      legacyCount += 1;
+      continue;
+    }
+    if (
+      item && typeof item === 'object' &&
+      typeof (item as { id?: unknown }).id === 'string' &&
+      (typeof (item as { tenantId?: unknown }).tenantId === 'string' ||
+        (item as { tenantId?: unknown }).tenantId === null)
+    ) {
+      const entry = item as PendingSupabaseDelete;
+      entries.push({ id: entry.id, tenantId: entry.tenantId });
+      continue;
+    }
+    discardedCount += 1;
+    console.warn('[Storage] Se descartó una entry inválida de pendingSupabaseDeletes.');
+  }
+
+  return {
+    entries,
+    legacyCount,
+    discardedCount,
+    changed: legacyCount > 0 || discardedCount > 0,
+  };
+}
+
 function loadState(): { state: PersistedState; idx: StoreIndexes } {
   if (memoryState && indexes) {
     return { state: memoryState, idx: indexes };
@@ -820,6 +873,12 @@ function loadState(): { state: PersistedState; idx: StoreIndexes } {
       const migratedImages = cleanedProps.some(
         (p, i) => p.imagenUrl !== migratedProps[i].imagenUrl
       );
+      const normalizedPendingDeletes = normalizePendingDeletes(parsed.pendingSupabaseDeletes);
+      if (normalizedPendingDeletes.legacyCount > 0) {
+        console.warn(
+          `[Storage] Se detectaron ${normalizedPendingDeletes.legacyCount} borrados legacy sin tenant en pendingSupabaseDeletes.`
+        );
+      }
 
       memoryState = {
         version: 5,
@@ -827,13 +886,12 @@ function loadState(): { state: PersistedState; idx: StoreIndexes } {
         users: normalizedUsers,
         properties: migratedProps,
         pendingSupabaseSync: parsed.pendingSupabaseSync === true,
-        pendingSupabaseDeletes: Array.isArray(parsed.pendingSupabaseDeletes)
-          ? parsed.pendingSupabaseDeletes.filter(
-              (id): id is string => typeof id === 'string'
-            )
-          : [],
+        pendingSupabaseDeletes: normalizedPendingDeletes.entries,
       };
       const built = rebuildIndexes(memoryState);
+      if (normalizedPendingDeletes.changed) {
+        flushStoreSync();
+      }
       if (migratedImages || parsed.version !== 5) {
         scheduleSave(memoryState);
       }
@@ -913,6 +971,92 @@ export function resolveTenantStrict(
   if (byId?.active) return byId;
   const bySlug = loadState().idx.tenantsBySlug.get(normalizeSlug(value));
   return bySlug?.active ? bySlug : null;
+}
+
+export function resolveTenantFromHost(
+  hostHeader?: string,
+  tenantBaseDomain = ''
+): TenantRecord | null {
+  const { state, idx } = loadState();
+  if (!hostHeader?.trim()) return null;
+  const cleanHost = hostHeader
+    .split(',')[0]
+    .trim()
+    .toLowerCase()
+    .split(':')[0]
+    .replace(/^www\\./, '');
+  if (!cleanHost) return null;
+
+  const byDomain = state.tenants.find(
+    (tenant) => tenant.active && tenant.customDomainVerified === true &&
+      tenant.brandConfig.customDomain?.trim()
+        .toLowerCase().replace(/^www\\./, '') === cleanHost
+  );
+  if (byDomain) return byDomain;
+
+  if (cleanHost === 'localhost' || cleanHost === '127.0.0.1' || cleanHost === '0.0.0.0' ||
+      cleanHost.startsWith('ais-dev-') || cleanHost.startsWith('ais-pre-')) {
+    return idx.tenantsById.get(DEFAULT_TENANT_ID) || state.tenants[0] || null;
+  }
+
+  if (cleanHost.endsWith('.localhost')) {
+    const slug = normalizeSlug(cleanHost.slice(0, -'.localhost'.length));
+    const tenant = idx.tenantsBySlug.get(slug);
+    if (tenant?.active) return tenant;
+    return null;
+  }
+
+  const normalizedBaseDomain = tenantBaseDomain.trim().toLowerCase().replace(/^www\\./, '');
+  if (normalizedBaseDomain && cleanHost.endsWith(`.${normalizedBaseDomain}`)) {
+    const subdomain = cleanHost.slice(0, -(normalizedBaseDomain.length + 1));
+    if (!subdomain.includes('.')) {
+      const tenant = idx.tenantsBySlug.get(normalizeSlug(subdomain));
+      if (tenant?.active) return tenant;
+    }
+  }
+
+  return null;
+}
+
+export class TenantQuerySelectorMismatchError extends Error {
+  readonly status = 403;
+  readonly code = 'TENANT_QUERY_SELECTOR_MISMATCH';
+
+  constructor() {
+    super('El tenant solicitado no coincide con el host de la agencia.');
+    this.name = 'TenantQuerySelectorMismatchError';
+  }
+}
+
+function isDevelopmentHost(hostHeader?: string): boolean {
+  const host = hostHeader?.split(',')[0].trim().toLowerCase().split(':')[0] ?? '';
+  return host === 'localhost' || host === '127.0.0.1' || host === '0.0.0.0' ||
+    host.endsWith('.localhost') || host.startsWith('ais-dev-') || host.startsWith('ais-pre-');
+}
+
+export function resolveTenantForRequest(
+  slugOrId: string | undefined,
+  hostHeader: string | undefined,
+  allowQuerySelector: boolean,
+  tenantBaseDomain = ''
+): TenantRecord | null {
+  const hostTenant = resolveTenantFromHost(hostHeader, tenantBaseDomain);
+  if (!allowQuerySelector || serverEnv.isProduction || !slugOrId?.trim()) {
+    return hostTenant;
+  }
+
+  const selectedTenant = resolveTenantStrict(slugOrId);
+  if (!selectedTenant) return hostTenant;
+
+  // Local development hosts preserve the existing selector workflow. On an
+  // unresolved non-local host, selectors are also allowed outside production
+  // for controlled migration/testing; production ignores them above.
+  if (!hostTenant || isDevelopmentHost(hostHeader)) return selectedTenant;
+  if (hostTenant.id !== selectedTenant.id) {
+    console.warn('[Tenant isolation] Se rechazó selector de tenant incompatible con el host.');
+    throw new TenantQuerySelectorMismatchError();
+  }
+  return hostTenant;
 }
 
 export function resolveTenant(
@@ -1077,7 +1221,8 @@ export function getBrandConfig(tenantId = DEFAULT_TENANT_ID): BrandConfig {
 
 export async function updateBrandConfig(
   patch: Partial<BrandConfig>,
-  tenantId = DEFAULT_TENANT_ID
+  tenantId = DEFAULT_TENANT_ID,
+  domainVerificationToken?: string
 ): Promise<BrandConfig> {
   const { state, idx } = loadState();
   const target = idx.tenantsById.get(tenantId) || resolveTenant(tenantId);
@@ -1089,8 +1234,20 @@ export async function updateBrandConfig(
     commercialMode: 'marca_blanca',
     tenantSlug: target.slug,
   };
+  const domainChanged = (target.brandConfig.customDomain ?? '') !== (nextConfig.customDomain ?? '');
+  if (domainChanged && nextConfig.customDomain && !domainVerificationToken) {
+    throw new Error('Se requiere un token nuevo para configurar un dominio propio.');
+  }
   const updatedTenant: TenantRecord = {
     ...target,
+    ...(domainChanged
+      ? {
+          customDomainVerified: false,
+          customDomainVerificationTokenHash: nextConfig.customDomain && domainVerificationToken
+            ? crypto.createHash('sha256').update(domainVerificationToken).digest('hex')
+            : undefined,
+        }
+      : {}),
     brandConfig: nextConfig,
   };
   if (pos !== -1) {
@@ -1102,6 +1259,78 @@ export async function updateBrandConfig(
     syncSupabaseTenantUpsert(updatedTenant)
   );
   return nextConfig;
+}
+
+export function getTenantDomainVerification(tenantId: string): {
+  domain: string;
+  verified: boolean;
+  txtName: string;
+  verificationTokenHash: string;
+} | null {
+  const tenant = findTenantById(tenantId);
+  const domain = tenant?.brandConfig.customDomain?.trim().toLowerCase() ?? '';
+  if (!tenant || !domain) return null;
+  return {
+    domain,
+    verified: tenant.customDomainVerified === true,
+    txtName: `_catastrave-verification.${domain}`,
+    verificationTokenHash: tenant.customDomainVerificationTokenHash ?? '',
+  };
+}
+
+export async function rotateTenantDomainVerification(
+  tenantId: string,
+  token: string
+): Promise<boolean> {
+  const { state, idx } = loadState();
+  const tenant = idx.tenantsById.get(tenantId);
+  if (!tenant?.active || !tenant.brandConfig.customDomain || tenant.customDomainVerified) {
+    return false;
+  }
+  const updated: TenantRecord = {
+    ...tenant,
+    customDomainVerificationTokenHash: crypto.createHash('sha256').update(token).digest('hex'),
+  };
+  const pos = state.tenants.findIndex((entry) => entry.id === tenantId);
+  if (pos === -1) return false;
+  state.tenants[pos] = updated;
+  idx.tenantsById.set(updated.id, updated);
+  idx.tenantsBySlug.set(updated.slug, updated);
+  await persistMutation(state, () => syncSupabaseTenantUpsert(updated));
+  return true;
+}
+
+export async function markTenantCustomDomainVerified(
+  tenantId: string,
+  domain: string,
+  token: string
+): Promise<boolean> {
+  const { state, idx } = loadState();
+  const tenant = idx.tenantsById.get(tenantId);
+  if (
+    !tenant || !tenant.active ||
+    tenant.brandConfig.customDomain?.trim().toLowerCase() !== domain ||
+    !tenant.customDomainVerificationTokenHash
+  ) return false;
+  const candidateHash = crypto.createHash('sha256').update(token).digest('hex');
+  const storedHash = Buffer.from(tenant.customDomainVerificationTokenHash, 'hex');
+  const suppliedHash = Buffer.from(candidateHash, 'hex');
+  if (storedHash.length !== suppliedHash.length || !crypto.timingSafeEqual(storedHash, suppliedHash)) {
+    return false;
+  }
+
+  const updated: TenantRecord = {
+    ...tenant,
+    customDomainVerified: true,
+    customDomainVerificationTokenHash: undefined,
+  };
+  const pos = state.tenants.findIndex((entry) => entry.id === tenantId);
+  if (pos === -1) return false;
+  state.tenants[pos] = updated;
+  idx.tenantsById.set(updated.id, updated);
+  idx.tenantsBySlug.set(updated.slug, updated);
+  await persistMutation(state, () => syncSupabaseTenantUpsert(updated));
+  return true;
 }
 
 export function getUsers(tenantId = DEFAULT_TENANT_ID): StoredUser[] {
@@ -1197,6 +1426,29 @@ export function getAllReferencedMediaUrls(): string[] {
     }
   }
   return [...new Set(urls.filter(Boolean))];
+}
+
+export function getMediaAccessForTenant(
+  mediaUrl: string,
+  tenantId: string
+): { isPublic: boolean; ownerIds: string[] } | null {
+  const tenant = resolveTenantStrict(tenantId);
+  if (!tenant) return null;
+  if (tenant.brandConfig.logoUrl === mediaUrl) {
+    return { isPublic: true, ownerIds: [] };
+  }
+
+  const properties = getAllProperties(tenantId).filter(
+    (property) => property.imagenUrl === mediaUrl ||
+      (property.galeriaUrls ?? []).includes(mediaUrl)
+  );
+  if (properties.length === 0) return null;
+  return {
+    isPublic: properties.some((property) =>
+      (property.estadoPublicacion ?? 'publicada') === 'publicada'
+    ),
+    ownerIds: [...new Set(properties.map((property) => property.ownerId).filter((id): id is string => Boolean(id)))],
+  };
 }
 
 export function isMediaUrlReferencedByTenant(
@@ -1328,7 +1580,7 @@ export async function deleteProperty(id: string): Promise<Property | null> {
   await persistMutation(
     state,
     () => syncSupabasePropertyDelete(id),
-    [id]
+    [{ id, tenantId: removed.tenantId || null }]
   );
   return removed;
 }
@@ -1373,7 +1625,7 @@ export async function loadDemoProperties(
       }
       await syncSupabasePropertiesBulkUpsert(demoProps, tenantId);
     },
-    staleDemoIds
+    staleDemoIds.map((id) => ({ id, tenantId }))
   );
   return [...demoProps, ...nonDemoSameTenant];
 }
@@ -1404,7 +1656,7 @@ export async function clearDemoProperties(
     removedIds.length > 0
       ? () => syncSupabasePropertiesDeleteIds(removedIds)
       : undefined,
-    removedIds
+    removedIds.map((id) => ({ id, tenantId }))
   );
   return {
     remaining: getAllProperties(tenantId),
@@ -1436,48 +1688,3 @@ export function exportTenantSnapshot(
     properties: getAllProperties(tenantId),
   };
 }
-
-export const storageRepository: DataRepository = {
-  resolveTenant,
-  findTenantBySlug,
-  listTenantsSummary,
-  createTenantWithBroker,
-  getBrandConfig: (tenantId = DEFAULT_TENANT_ID) => getBrandConfig(tenantId),
-  updateBrandConfig: (tenantId, patch) => updateBrandConfig(patch, tenantId),
-  hasBrokerAccount: (tenantId = DEFAULT_TENANT_ID) => hasBrokerAccount(tenantId),
-  getUsers,
-  findUserByEmail: (email) => findUserByEmail(email) ?? null,
-  findUserById: (id) => findUserById(id) ?? null,
-  createUser,
-  updateUser,
-  getAllProperties,
-  getPublicProperties: (tenantId = DEFAULT_TENANT_ID) =>
-    getPublicProperties(tenantId),
-  queryPublicProperties: (query) => {
-    const res = queryPublicProperties({
-      tenantId: query.tenantId,
-      search: query.search,
-      operacion: query.operacion as Operacion | undefined,
-      ciudad: query.ciudad as Ciudad | undefined,
-      minPrecio: query.minPrecio,
-      maxPrecio: query.maxPrecio,
-      page: query.page,
-      limit: query.limit,
-    });
-    return {
-      properties: res.properties,
-      total: res.total,
-      page: res.page,
-      limit: query.limit ?? res.total,
-    };
-  },
-  findPropertyById: (id) => findPropertyById(id) ?? null,
-  generateUniquePropertyCode: (ciudad, tenantId) =>
-    generateUniquePropertyCode(ciudad, tenantId),
-  addProperty,
-  updateProperty,
-  deleteProperty,
-  loadDemoProperties,
-  clearDemoProperties,
-  exportTenantSnapshot,
-};

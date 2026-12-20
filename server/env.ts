@@ -76,7 +76,8 @@ if (deploymentMode === 'shared' && tenantInviteCode.length < 12) {
   );
 }
 
-const trustProxyRaw = Number(readOptional('TRUST_PROXY_HOPS'));
+const trustProxyValue = readOptional('TRUST_PROXY_HOPS');
+const trustProxyRaw = trustProxyValue ? Number(trustProxyValue) : Number.NaN;
 const trustProxyHops = Number.isInteger(trustProxyRaw) && trustProxyRaw >= 0
   ? trustProxyRaw
   : nodeEnv === 'production'
@@ -95,4 +96,9 @@ export const serverEnv = Object.freeze({
   trustProxyHops,
   allowEmptySupabaseRemoteReplacement:
     readBoolean('SUPABASE_ALLOW_EMPTY_REMOTE_REPLACEMENT'),
+  allowTenantQuerySelector:
+    nodeEnv === 'test' ||
+    (nodeEnv !== 'production' && readBoolean('ALLOW_TENANT_QUERY_SELECTOR')),
+  tenantBaseDomain: readOptional('TENANT_BASE_DOMAIN').toLowerCase(),
+  ssoEnabled: nodeEnv === 'test' || readBoolean('SSO_ENABLED'),
 });
