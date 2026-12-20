@@ -17,6 +17,8 @@ create table if not exists public.tenants (
   auto_approve_advisors boolean not null default false,
   contact_whatsapp text not null default '584142880140',
   custom_domain text not null default '',
+  custom_domain_verified boolean not null default false,
+  custom_domain_verification_token_hash text,
   logo_url text not null default '',
   primary_color text not null default '#0A192F',
   accent_color text not null default '#059669',
@@ -33,6 +35,8 @@ create table if not exists public.tenants (
 
 alter table public.tenants add column if not exists hero_description text not null default '';
 alter table public.tenants add column if not exists custom_domain text not null default '';
+alter table public.tenants add column if not exists custom_domain_verified boolean not null default false;
+alter table public.tenants add column if not exists custom_domain_verification_token_hash text;
 alter table public.tenants add column if not exists logo_url text not null default '';
 alter table public.tenants add column if not exists primary_color text not null default '#0A192F';
 alter table public.tenants add column if not exists accent_color text not null default '#059669';
@@ -73,6 +77,69 @@ alter table public.users add column if not exists recovery_code_expires_at bigin
 
 create index if not exists idx_users_tenant_role
   on public.users (tenant_id, role);
+
+-- 2b. Grants SSO opacos, efímeros y consumibles una sola vez por la API.
+create table if not exists public.tenant_sso_grants (
+  grant_hash text primary key check (grant_hash ~ '^[a-f0-9]{64}$'),
+  tenant_id text not null references public.tenants(id) on delete cascade,
+  user_id text not null references public.users(id) on delete cascade,
+  target_host text not null,
+  state_hash text not null check (state_hash ~ '^[a-f0-9]{64}$'),
+  token_version integer not null,
+  expires_at timestamptz not null,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists idx_tenant_sso_grants_expiry
+  on public.tenant_sso_grants (expires_at);
+
+alter table public.tenant_sso_grants enable row level security;
+revoke all on table public.tenant_sso_grants from public, anon, authenticated;
+grant all privileges on table public.tenant_sso_grants to service_role;
+
+create or replace function public.consume_tenant_sso_grant(
+  p_grant_hash text,
+  p_tenant_id text,
+  p_target_host text,
+  p_state_hash text
+)
+returns table (tenant_id text, user_id text, token_version integer)
+language sql
+security definer
+set search_path = ''
+as $$
+  delete from public.tenant_sso_grants as grant_row
+  where grant_row.grant_hash = p_grant_hash
+    and grant_row.tenant_id = p_tenant_id
+    and grant_row.target_host = p_target_host
+    and grant_row.state_hash = p_state_hash
+    and grant_row.expires_at > clock_timestamp()
+  returning grant_row.tenant_id, grant_row.user_id, grant_row.token_version;
+$$;
+
+revoke all on function public.consume_tenant_sso_grant(text, text, text, text)
+  from public, anon, authenticated;
+grant execute on function public.consume_tenant_sso_grant(text, text, text, text)
+  to service_role;
+
+create or replace function public.purge_expired_tenant_sso_grants()
+returns bigint
+language sql
+security definer
+set search_path = ''
+as $$
+  with deleted as (
+    delete from public.tenant_sso_grants
+    where expires_at <= clock_timestamp()
+    returning 1
+  )
+  select count(*) from deleted;
+$$;
+
+revoke all on function public.purge_expired_tenant_sso_grants()
+  from public, anon, authenticated;
+grant execute on function public.purge_expired_tenant_sso_grants()
+  to service_role;
 
 -- 3. Propiedades, Galería Multi-foto y Bóveda Privada de Recaudos
 create table if not exists public.properties (
@@ -135,9 +202,9 @@ create policy "tenants_public_read"
 grant usage on schema public to service_role;
 grant all privileges on table public.tenants, public.users, public.properties to service_role;
 
--- 5. Buckets de Supabase Storage (Fotos públicas + Bóveda privada de recaudos)
+-- 5. Buckets de Supabase Storage (media servida por API + Bóveda privada)
 insert into storage.buckets (id, name, public)
 values
-  ('property-media', 'property-media', true),
+  ('property-media', 'property-media', false),
   ('property-vault', 'property-vault', false)
-on conflict (id) do nothing;
+on conflict (id) do update set public = excluded.public;
