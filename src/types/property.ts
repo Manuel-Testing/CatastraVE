@@ -72,6 +72,26 @@ export interface AuditoriaBroker {
   fechaUltimaAuditoria: string;
 }
 
+export interface PropertyReview {
+  id: string;
+  tenantId: string;
+  propertyId: string;
+  decision: EstadoAuditoria;
+  notes: string | null;
+  reviewerId: string;
+  reviewerName: string;
+  createdAt: string;
+}
+
+export interface RecordPropertyReviewInput {
+  propertyId: string;
+  tenantId: string;
+  decision: EstadoAuditoria;
+  notes?: string | null;
+  reviewerId: string;
+  reviewerName: string;
+}
+
 export interface ServiciosGarantizados {
   plantaElectrica: boolean;
   pozoAgua: boolean;

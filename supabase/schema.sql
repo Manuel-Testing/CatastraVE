@@ -186,10 +186,25 @@ create index if not exists idx_properties_public_catalog
 create index if not exists idx_properties_owner
   on public.properties (tenant_id, owner_id);
 
+create table if not exists public.property_review (
+  id text primary key,
+  tenant_id text not null references public.tenants(id),
+  property_id text not null references public.properties(id) on delete cascade,
+  decision text not null check (decision in ('sin_auditar', 'aprobada', 'observaciones')),
+  notes text,
+  reviewer_id text not null references public.users(id),
+  reviewer_name text not null,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists property_review_property_tenant_created_idx
+  on public.property_review (tenant_id, property_id, created_at desc);
+
 -- 4. Seguridad a nivel de fila (Row Level Security) para Supabase
 alter table public.tenants enable row level security;
 alter table public.users enable row level security;
 alter table public.properties enable row level security;
+alter table public.property_review enable row level security;
 
 -- Lectura pública mínima para tenants activos; el backend Node.js usa service_role
 -- y aplica autorización multi-tenant, bóveda privada y limpieza de PII.
@@ -200,7 +215,7 @@ create policy "tenants_public_read"
 
 -- Permisos explícitos para la llave de servidor (service_role) cuando la API automática viene desactivada
 grant usage on schema public to service_role;
-grant all privileges on table public.tenants, public.users, public.properties to service_role;
+grant all privileges on table public.tenants, public.users, public.properties, public.property_review to service_role;
 
 -- 5. Buckets de Supabase Storage (media servida por API + Bóveda privada)
 insert into storage.buckets (id, name, public)
