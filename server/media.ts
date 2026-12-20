@@ -1,3 +1,4 @@
+import type { Property } from '../src/types/property';
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
@@ -18,6 +19,16 @@ import {
 
 const SAFE_MEDIA_FILENAME = /^[a-f0-9-]{36}\.(jpg|png|webp)$/;
 const SAFE_VAULT_FILENAME = /^[a-f0-9-]{36}\.(pdf|jpg|png|webp)$/;
+
+export class MediaStorageError extends Error {
+  readonly code = 'MEDIA_STORAGE_UNAVAILABLE';
+  readonly status = 503;
+
+  constructor() {
+    super('No se pudo guardar la imagen en el almacenamiento. Intenta nuevamente.');
+    this.name = 'MediaStorageError';
+  }
+}
 
 const MIME_MAP: Record<string, string> = {
   jpg: 'image/jpeg',
@@ -145,7 +156,7 @@ export async function persistImageAssetAsync(
     if (!parsed) return fallbackUrl;
 
     const client = getSupabaseAdmin();
-    if (!client) return persistDataUriImageIfNeeded(imageUrl, fallbackUrl);
+    if (!client) throw new MediaStorageError();
 
     await ensureSupabaseBuckets();
     const filename = `${crypto.randomUUID()}.${parsed.ext}`;
@@ -159,13 +170,14 @@ export async function persistImageAssetAsync(
 
     if (error) {
       console.error('[Supabase Storage] Error subiendo imagen:', error.message);
-      return fallbackUrl;
+      throw new MediaStorageError();
     }
 
     return `/api/media/${filename}`;
   } catch (err) {
+    if (err instanceof MediaStorageError) throw err;
     console.error('[Supabase Storage] Excepción subiendo imagen:', err);
-    return fallbackUrl;
+    throw new MediaStorageError();
   }
 }
 
@@ -247,7 +259,7 @@ export function serveMediaFile(req: Request, res: Response): void {
               );
               res.setHeader(
                 'Cache-Control',
-                'public, max-age=31536000, immutable'
+                'private, no-store'
               );
               res.setHeader('X-Content-Type-Options', 'nosniff');
               res.send(Buffer.from(buffer));
@@ -266,7 +278,10 @@ export function serveMediaFile(req: Request, res: Response): void {
 
   const ext = filename.split('.').pop() ?? 'jpg';
   res.setHeader('Content-Type', MIME_MAP[ext] || 'application/octet-stream');
-  res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+  res.setHeader(
+    'Cache-Control',
+    'private, no-store'
+  );
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.sendFile(resolved);
 }
@@ -328,11 +343,24 @@ export function persistPrivateVaultFile(dataUrl: string): {
   }
 }
 
-export async function persistPrivateVaultFileAsync(dataUrl: string): Promise<{
+type VaultContext = { tenantId: string; actorId: string; property: Property };
+
+function vaultGuard(context: VaultContext, storageKey?: string): boolean {
+  const propertyTenantId = context.property.tenantId;
+  const reason = !context.tenantId || !context.actorId || !context.property.id ? 'missing-context'
+    : propertyTenantId !== context.tenantId ? 'tenant-mismatch'
+    : storageKey && !(context.property.recaudosPrivados ?? []).some((doc) => doc.storageKey === storageKey) ? 'key-not-owned' : null;
+  if (!reason) return true;
+  console.warn('[vault-guard]', JSON.stringify({ tenantId: context.tenantId, actorId: context.actorId, propertyId: context.property.id, storageKey, reason }));
+  return false;
+}
+
+export async function persistPrivateVaultFileAsync(dataUrl: string, context: VaultContext): Promise<{
   storageKey: string;
   mimeType: string;
   sizeBytes: number;
 } | null> {
+  if (!vaultGuard(context)) return null;
   if (!isSupabaseEnabled()) {
     return persistPrivateVaultFile(dataUrl);
   }
@@ -378,8 +406,10 @@ export function resolveVaultFilePath(storageKey: string): string | null {
 }
 
 export async function readVaultFileBufferAsync(
-  storageKey: string
+  storageKey: string,
+  context: VaultContext
 ): Promise<Buffer | null> {
+  if (!vaultGuard(context, storageKey)) return null;
   if (!SAFE_VAULT_FILENAME.test(storageKey)) return null;
 
   if (isSupabaseEnabled()) {
@@ -402,7 +432,8 @@ export async function readVaultFileBufferAsync(
   }
 }
 
-export function deleteVaultFile(storageKey: string): void {
+export function deleteVaultFile(storageKey: string, context: VaultContext): void {
+  if (!vaultGuard(context, storageKey)) return;
   if (!SAFE_VAULT_FILENAME.test(storageKey)) return;
 
   if (isSupabaseEnabled()) {

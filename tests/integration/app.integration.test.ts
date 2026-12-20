@@ -44,7 +44,9 @@ const { app } = await import('../../server');
 const {
   addProperty,
   createTenantWithBroker,
+  findPropertyById,
   findUserByEmail,
+  getAllProperties,
   flushStoreSync,
   getAllReferencedMediaUrls,
   initStore,
@@ -73,6 +75,7 @@ let brokerToken = '';
 let advisorToken = '';
 let propertyId = '';
 let vaultDocId = '';
+let propertyTemplate: Property | null = null;
 
 function bearer(token: string): [string, string] {
   return ['Authorization', `Bearer ${token}`];
@@ -321,6 +324,7 @@ describe('property creation, review and publication', () => {
       vigilancia247: false,
     });
     propertyId = created.body.property.id;
+    propertyTemplate = created.body.property;
 
     const genericSealWithoutEvidence = await request(app)
       .patch(`/api/properties/${propertyId}`)
@@ -536,6 +540,73 @@ describe('property creation, review and publication', () => {
     ).toBe(false);
   });
 
+  it('allows only the owner or Broker to edit channels and verifies advisor auto-publication setting', async () => {
+    const otherAdvisor = await request(app)
+      .post('/api/admin/advisors')
+      .set(...bearer(brokerToken))
+      .send({
+        name: 'Asesor No Propietario',
+        email: 'advisor.other.integration@example.com',
+        phone: '584120000099',
+        city: 'Caracas',
+        password: 'OtherAdvisorPassword123!',
+      });
+    expect(otherAdvisor.status).toBe(201);
+
+    const login = await request(app).post('/api/auth/login').send({
+      email: 'advisor.other.integration@example.com',
+      password: 'OtherAdvisorPassword123!',
+    });
+    expect(login.status).toBe(200);
+
+    const deniedPropertyEdit = await request(app)
+      .patch(`/api/properties/${propertyId}`)
+      .set(...bearer(login.body.token))
+      .send({ descripcion: 'No debe editar captación ajena.' });
+    expect(deniedPropertyEdit.status).toBe(403);
+
+    const deniedChannels = await request(app)
+      .patch(`/api/properties/${propertyId}/channels`)
+      .set(...bearer(login.body.token))
+      .send({ canales: [{ canal: 'instagram', publicado: true }] });
+    expect(deniedChannels.status).toBe(403);
+
+    const defaultConfig = await request(app)
+      .get('/api/admin/overview')
+      .set(...bearer(brokerToken));
+    expect(defaultConfig.body.brandConfig.autoApproveAdvisors).toBe(false);
+
+    const enabled = await request(app)
+      .put('/api/admin/brand')
+      .set(...bearer(brokerToken))
+      .send({ autoApproveAdvisors: true });
+    expect(enabled.status).toBe(200);
+    expect(enabled.body.brandConfig.autoApproveAdvisors).toBe(true);
+
+    const autoPublished = await request(app)
+      .post('/api/properties')
+      .set(...bearer(advisorToken))
+      .send({
+        titulo: 'Captación con publicación automática habilitada',
+        urbanizacion: 'Urbanización Prueba',
+        descripcion: 'Prueba controlada de configuración del Broker.',
+        operacion: 'Venta',
+        tipoInmueble: 'Apartamento',
+        ciudad: 'Caracas',
+        precioUsd: 100000,
+        imagenUrl: '/src/assets/images/prop_caracas_altamira_1795565726784.jpg',
+      });
+    expect(autoPublished.status).toBe(201);
+    expect(autoPublished.body.property.estadoPublicacion).toBe('publicada');
+
+    const disabled = await request(app)
+      .put('/api/admin/brand')
+      .set(...bearer(brokerToken))
+      .send({ autoApproveAdvisors: false });
+    expect(disabled.status).toBe(200);
+    expect(disabled.body.brandConfig.autoApproveAdvisors).toBe(false);
+  });
+
   it('rejects invalid audit and vault requests', async () => {
     const missingAudit = await request(app)
       .post('/api/properties/missing-property/audit')
@@ -580,6 +651,12 @@ describe('property creation, review and publication', () => {
       .set(...bearer(brokerToken));
     expect(removed.status).toBe(200);
     expect(removed.body.property.recaudosPrivados).toHaveLength(0);
+
+    const clearedDemos = await request(app)
+      .post('/api/admin/demo-data')
+      .set(...bearer(brokerToken))
+      .send({ action: 'clear' });
+    expect(clearedDemos.status).toBe(200);
   });
 
 });
@@ -600,20 +677,30 @@ describe('tenant isolation', () => {
       seedStarterProperty: false,
     });
 
-    const login = await request(app).post('/api/auth/login').send({
+    const login = await request(app).post('/api/auth/login')
+      .set('Host', 'segunda-oficina.localhost').send({
       email: secondBroker.email,
       password: 'SecondBrokerPassword123!',
     });
     expect(login.status).toBe(200);
 
+    const crossTenantVaultRead = await request(app)
+      .get(`/api/properties/${propertyId}/vault/${vaultDocId}`)
+      .set('Host', 'segunda-oficina.localhost')
+      .set(...bearer(login.body.token));
+    expect(crossTenantVaultRead.status).toBe(403);
+    expect(crossTenantVaultRead.body).not.toHaveProperty('content');
+
     const crossTenantRead = await request(app)
       .post(`/api/properties/${propertyId}/audit`)
+      .set('Host', 'segunda-oficina.localhost')
       .set(...bearer(login.body.token))
       .send({ estadoAuditoria: 'aprobada' });
     expect(crossTenantRead.status).toBe(403);
 
     const crossTenantWrite = await request(app)
       .patch(`/api/properties/${propertyId}`)
+      .set('Host', 'segunda-oficina.localhost')
       .set(...bearer(login.body.token))
       .send({ titulo: 'Intrusión entre tenants' });
     expect(crossTenantWrite.status).toBe(403);
@@ -640,5 +727,58 @@ describe('tenant isolation', () => {
       .delete(`/api/properties/${propertyId}`)
       .set(...bearer(brokerToken));
     expect(missing.status).toBe(404);
+
+    const clearedAll = await request(app)
+      .post('/api/admin/demo-data')
+      .set(...bearer(brokerToken))
+      .send({ action: 'clear_all' });
+    expect(clearedAll.status).toBe(200);
+  });
+
+  it('clear_all removes only tenant A vault records and preserves tenant B', async () => {
+    expect(propertyTemplate).toBeTruthy();
+    const tenantAId = propertyTemplate!.tenantId!;
+    const tenantB = await createTenantWithBroker({
+      slug: 'vault-clear-tenant-b', brandName: 'Vault B', tagline: 'Vault isolation',
+      commercialMode: 'marca_blanca', contactWhatsapp: '', brokerName: 'Vault Broker B',
+      brokerEmail: 'vault-clear-b@example.com', brokerPhone: '', brokerCity: 'Caracas',
+      brokerPasswordHash: await hashPassword('VaultBrokerPassword123!'), seedStarterProperty: false,
+    });
+    const docA = { id: 'doc-a-clear', tipo: 'otro' as const, nombreArchivo: 'a.pdf', mimeType: 'application/pdf', sizeBytes: 10, uploadedAt: new Date().toISOString(), uploadedBy: broker.email, storageKey: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa.pdf' };
+    const docB = { ...docA, id: 'doc-b-clear', storageKey: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb.pdf' };
+    const a = await addProperty({ ...propertyTemplate!, id: 'vault-clear-property-a', codigo: 'CLEAR-A', recaudosPrivados: [docA] });
+    const b = await addProperty({ ...propertyTemplate!, id: 'vault-clear-property-b', tenantId: tenantB.tenant.id, codigo: 'CLEAR-B', recaudosPrivados: [docB] });
+
+    const result = await request(app)
+      .post('/api/admin/demo-data')
+      .set(...bearer(brokerToken))
+      .send({ action: 'clear_all' });
+    expect(result.status).toBe(200);
+    expect(findPropertyById(a.id)).toBeUndefined();
+    expect(getAllProperties(tenantB.tenant.id).find((p) => p.id === b.id)?.recaudosPrivados).toEqual([docB]);
+    expect(getAllProperties(tenantAId).some((p) => p.id === a.id)).toBe(false);
+  });
+
+  it('clear removes only tenant A demo vault records and preserves tenant B', async () => {
+    const tenantAId = propertyTemplate!.tenantId!;
+    const tenantB = await createTenantWithBroker({
+      slug: 'vault-demo-tenant-b', brandName: 'Vault Demo B', tagline: 'Vault isolation',
+      commercialMode: 'marca_blanca', contactWhatsapp: '', brokerName: 'Demo Broker B',
+      brokerEmail: 'vault-demo-b@example.com', brokerPhone: '', brokerCity: 'Caracas',
+      brokerPasswordHash: await hashPassword('VaultDemoPassword123!'), seedStarterProperty: false,
+    });
+    const docA = { id: 'doc-a-demo', tipo: 'otro' as const, nombreArchivo: 'a.pdf', mimeType: 'application/pdf', sizeBytes: 10, uploadedAt: new Date().toISOString(), uploadedBy: broker.email, storageKey: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc.pdf' };
+    const docB = { ...docA, id: 'doc-b-demo', storageKey: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd.pdf' };
+    const a = await addProperty({ ...propertyTemplate!, id: 'vault-demo-property-a', codigo: 'DEMO-A', isDemo: true, recaudosPrivados: [docA] });
+    const b = await addProperty({ ...propertyTemplate!, id: 'vault-demo-property-b', tenantId: tenantB.tenant.id, codigo: 'DEMO-B', isDemo: true, recaudosPrivados: [docB] });
+
+    const result = await request(app)
+      .post('/api/admin/demo-data')
+      .set(...bearer(brokerToken))
+      .send({ action: 'clear' });
+    expect(result.status).toBe(200);
+    expect(findPropertyById(a.id)).toBeUndefined();
+    expect(getAllProperties(tenantB.tenant.id).find((p) => p.id === b.id)?.recaudosPrivados).toEqual([docB]);
+    expect(getAllProperties(tenantAId).some((p) => p.id === a.id)).toBe(false);
   });
 });

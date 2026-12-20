@@ -14,6 +14,7 @@ import type {
   TipoInmueble,
   TipoRecaudo,
 } from '../../src/types/property';
+import { serverEnv } from '../env';
 import {
   MAX_PRICE_USD,
   VALID_EXCLUSIVIDADES,
@@ -52,7 +53,7 @@ import {
   getBrandConfig,
   getPublicProperties,
   queryPublicProperties,
-  resolveTenant,
+  resolveTenantForRequest,
   updateProperty,
 } from '../store';
 
@@ -69,11 +70,17 @@ propertiesRouter.get(
         : typeof req.query.tenant === 'string'
           ? req.query.tenant
           : undefined;
-    const hostHeader =
-      typeof req.headers['x-forwarded-host'] === 'string'
-        ? req.headers['x-forwarded-host']
-        : req.headers.host;
-    const tenant = resolveTenant(tenantQuery, hostHeader);
+    // Express honors forwarded host only from proxies allowed by trust proxy.
+    const tenant = resolveTenantForRequest(
+      tenantQuery,
+      req.hostname,
+      serverEnv.allowTenantQuerySelector,
+      serverEnv.tenantBaseDomain
+    );
+    if (!tenant) {
+      res.status(421).json({ error: 'Host de agencia no autorizado.' });
+      return;
+    }
 
     const search =
       typeof req.query.search === 'string' ? req.query.search : undefined;
@@ -899,7 +906,7 @@ propertiesRouter.post(
       sanitizeText(req.body?.nombreArchivo, 120) || 'recaudo-legal';
     const dataUrl = typeof req.body?.dataUrl === 'string' ? req.body.dataUrl : '';
 
-    const saved = await persistPrivateVaultFileAsync(dataUrl);
+    const saved = await persistPrivateVaultFileAsync(dataUrl, { tenantId: user.tenantId, actorId: user.sub, property: existing });
     if (!saved) {
       res.status(400).json({
         error:
@@ -961,7 +968,7 @@ propertiesRouter.get(
       return;
     }
 
-    const fileBuffer = await readVaultFileBufferAsync(doc.storageKey);
+    const fileBuffer = await readVaultFileBufferAsync(doc.storageKey, { tenantId: user.tenantId, actorId: user.sub, property: existing });
     if (!fileBuffer) {
       res.status(404).json({ error: 'Archivo no disponible en el almacenamiento.' });
       return;
@@ -1010,7 +1017,7 @@ propertiesRouter.delete(
       return;
     }
 
-    deleteVaultFile(target.storageKey);
+    deleteVaultFile(target.storageKey, { tenantId: user.tenantId, actorId: user.sub, property: existing });
     const updated = await updateProperty(id, {
       recaudosPrivados: currentDocs.filter((d) => d.id !== docId),
     });
@@ -1058,7 +1065,7 @@ propertiesRouter.delete(
         deleteMediaFileIfUnused(oldUrl, remainingUrls);
       }
       for (const doc of removed.recaudosPrivados ?? []) {
-        deleteVaultFile(doc.storageKey);
+        deleteVaultFile(doc.storageKey, { tenantId: user.tenantId, actorId: user.sub, property: removed });
       }
     }
 

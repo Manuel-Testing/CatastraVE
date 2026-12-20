@@ -1,4 +1,5 @@
 import crypto from 'crypto';
+import { resolveTxt } from 'node:dns/promises';
 import { Router } from 'express';
 import type { Ciudad, UserRole } from '../../src/types/property';
 import {
@@ -13,6 +14,7 @@ import {
   persistImageAssetAsync,
 } from '../media';
 import {
+  createRateLimiter,
   hashPassword,
   isValidEmail,
   sanitizeDomain,
@@ -33,7 +35,10 @@ import {
   getBrandConfig,
   getPublicProperties,
   getUsers,
+  getTenantDomainVerification,
   loadDemoProperties,
+  markTenantCustomDomainVerified,
+  rotateTenantDomainVerification,
   resolveTenant,
   toPublicUser,
   updateBrandConfig,
@@ -41,6 +46,7 @@ import {
 } from '../store';
 
 export const adminRouter = Router();
+const domainVerificationLimiter = createRateLimiter(15 * 60 * 1000, 10);
 
 // Admin & Advisor Overview (strictly scoped to caller's tenantId)
 adminRouter.get(
@@ -225,6 +231,7 @@ adminRouter.put(
   asyncHandler(async (req: AuthenticatedRequest, res) => {
     const caller = req.authUser!;
     const currentBrand = getBrandConfig(caller.tenantId);
+    let domainVerificationToken: string | undefined;
 
     const brandName = sanitizeText(req.body?.brandName, 50);
     const tagline = sanitizeText(req.body?.tagline, 180);
@@ -330,6 +337,9 @@ adminRouter.put(
           return;
         }
         patch.customDomain = cleanDom;
+        if (cleanDom !== (currentBrand.customDomain ?? '').toLowerCase()) {
+          domainVerificationToken = crypto.randomBytes(32).toString('hex');
+        }
       }
     }
 
@@ -349,7 +359,11 @@ adminRouter.put(
       patch.exchangeRateLabel = cleanLabel || 'Referencial Bs/USD';
     }
 
-    const updated = await updateBrandConfig(patch, caller.tenantId);
+    const updated = await updateBrandConfig(
+      patch,
+      caller.tenantId,
+      domainVerificationToken
+    );
     if (
       currentBrand.logoUrl &&
       currentBrand.logoUrl !== updated.logoUrl
@@ -359,7 +373,116 @@ adminRouter.put(
         getAllReferencedMediaUrls()
       );
     }
-    res.json({ brandConfig: updated });
+    if (domainVerificationToken) res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      brandConfig: updated,
+      ...(domainVerificationToken
+        ? {
+            domainVerification: {
+              txtName: `_catastrave-verification.${updated.customDomain}`,
+              txtValue: domainVerificationToken,
+            },
+          }
+        : {}),
+    });
+  })
+);
+
+// Broker-only DNS TXT ownership verification for the configured custom domain.
+adminRouter.get(
+  '/domain-verification',
+  requireAuth,
+  requireBroker,
+  asyncHandler(async (req: AuthenticatedRequest, res) => {
+    const verification = getTenantDomainVerification(req.authUser!.tenantId);
+    if (!verification) {
+      res.status(404).json({ error: 'No hay un dominio propio configurado.' });
+      return;
+    }
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      domain: verification.domain,
+      verified: verification.verified,
+      txtName: verification.txtName,
+    });
+  })
+);
+
+adminRouter.post(
+  '/domain-verification/rotate',
+  requireAuth,
+  requireBroker,
+  domainVerificationLimiter,
+  asyncHandler(async (req: AuthenticatedRequest, res) => {
+    const current = getTenantDomainVerification(req.authUser!.tenantId);
+    if (!current) {
+      res.status(404).json({ error: 'No hay un dominio propio configurado.' });
+      return;
+    }
+    if (current.verified) {
+      res.status(409).json({ error: 'El dominio ya está verificado.' });
+      return;
+    }
+    const token = crypto.randomBytes(32).toString('hex');
+    const rotated = await rotateTenantDomainVerification(req.authUser!.tenantId, token);
+    if (!rotated) {
+      res.status(409).json({ error: 'No se pudo renovar el reto de verificación.' });
+      return;
+    }
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    res.json({ txtName: current.txtName, txtValue: token });
+  })
+);
+
+adminRouter.post(
+  '/domain-verification/verify',
+  requireAuth,
+  requireBroker,
+  domainVerificationLimiter,
+  asyncHandler(async (req: AuthenticatedRequest, res) => {
+    const verification = getTenantDomainVerification(req.authUser!.tenantId);
+    if (!verification) {
+      res.status(404).json({ error: 'No hay un dominio propio configurado.' });
+      return;
+    }
+    if (verification.verified) {
+      res.json({ verified: true });
+      return;
+    }
+    if (!verification.verificationTokenHash) {
+      res.status(409).json({ error: 'Solicita una nueva configuración de verificación.' });
+      return;
+    }
+
+    let records: string[][];
+    try {
+      records = await resolveTxt(verification.txtName);
+    } catch {
+      res.status(400).json({ error: 'No se encontró el registro de verificación requerido.' });
+      return;
+    }
+    const values = records.map((parts) => parts.join(''));
+    let verified = false;
+    for (const value of values) {
+      if (await markTenantCustomDomainVerified(req.authUser!.tenantId, verification.domain, value)) {
+        verified = true;
+        break;
+      }
+    }
+    if (!verified) {
+      const current = getTenantDomainVerification(req.authUser!.tenantId);
+      if (
+        !current || current.domain !== verification.domain ||
+        current.verificationTokenHash !== verification.verificationTokenHash
+      ) {
+        res.status(409).json({ error: 'La configuración cambió; vuelve a consultar el registro requerido.' });
+      } else {
+        res.status(400).json({ error: 'No se encontró el registro de verificación requerido.' });
+      }
+      return;
+    }
+    res.json({ verified: true });
   })
 );
 
@@ -401,7 +524,7 @@ adminRouter.post(
             deleteMediaFileIfUnused(u, remainingUrls);
           }
           for (const doc of p.recaudosPrivados ?? []) {
-            deleteVaultFile(doc.storageKey);
+            deleteVaultFile(doc.storageKey, { tenantId: caller.tenantId, actorId: caller.sub, property: p });
           }
         });
       }
