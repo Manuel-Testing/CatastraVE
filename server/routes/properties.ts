@@ -52,6 +52,7 @@ import {
   getAllReferencedMediaUrls,
   getBrandConfig,
   getPublicProperties,
+  getPropertyReviewsForProperty,
   queryPublicProperties,
   recordPropertyAudit,
   resolveTenantForRequest,
@@ -942,6 +943,38 @@ propertiesRouter.post(
     res.status(201).json({
       document: newDoc,
       property: updated,
+    });
+  })
+);
+
+// Property audit history: tenant-scoped, Broker-wide or owner-Asesor access.
+propertiesRouter.get(
+  '/:id/reviews',
+  requireAuth,
+  asyncHandler(async (req: AuthenticatedRequest, res) => {
+    const user = req.authUser!;
+    const property = findPropertyById(req.params.id);
+
+    // Return 404 for both missing and cross-tenant properties to avoid disclosure.
+    if (!property || (property.tenantId || DEFAULT_TENANT_ID) !== user.tenantId) {
+      res.status(404).json({ error: 'Inmueble no encontrado.' });
+      return;
+    }
+
+    if (user.role === 'broker') {
+      // Brokers may review any property within their own tenant.
+    } else if (user.role === 'asesor') {
+      if (property.ownerId !== user.sub) {
+        res.status(403).json({ error: 'Solo puedes consultar el historial de tus propias captaciones.' });
+        return;
+      }
+    } else {
+      res.status(403).json({ error: 'No tienes permisos para consultar el historial de auditoría.' });
+      return;
+    }
+
+    res.json({
+      reviews: getPropertyReviewsForProperty(property.id, user.tenantId),
     });
   })
 );
